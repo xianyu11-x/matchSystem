@@ -72,8 +72,9 @@ npm run dev
 }
 ```
 
-`scoring` 支持 `constant`、`created_at`、`int64_field`；`seedSelection` 支持 `arrival`、
-`oldest`、`int64_priority`、`random`。Tick、Object 和 Match Fact Provider 可以由 Go
+`scoring` 支持[多种内置评分](../match-system/parameters.md#scoring)，其中 `int64_distance`
+按候选与种子的多属性加权距离排序。可用的 `seedSelection` 类型见
+[内置种子策略](../match-system/parameters.md#seedselection)。Tick、Object 和 Match Fact Provider 可以由 Go
 宿主或场景的 `rules[*].pythonProvider` 提供；规则文件保存声明、表达式、内置算法参数和
 运行预算，场景额外保存服务端 Python Worker 绑定。Go Provider 在加载阶段由进程内
 `Describe()` 返回能力，Python Provider 由 JSON-lines 握手的 `describe()` 返回能力；脚本

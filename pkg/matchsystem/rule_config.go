@@ -514,6 +514,8 @@ func validateScoringParams(typeValue string, raw json.RawMessage) error {
 		fields, required = []string{"direction", "weight"}, []string{"direction"}
 	case CandidateScorerInt64Field:
 		fields, required = []string{"field", "direction", "weight", "missingScore"}, []string{"field", "direction"}
+	case CandidateScorerInt64Distance:
+		fields, required = []string{"fields"}, []string{"fields"}
 	default:
 		return ruleJSONError("$.scoring.type", "UNKNOWN_SCORER_TYPE", "unsupported scorer type %q", typeValue)
 	}
@@ -524,6 +526,9 @@ func validateScoringParams(typeValue string, raw json.RawMessage) error {
 		if _, err := requiredRuleField(object, field, "$.scoring.params."+field); err != nil {
 			return err
 		}
+	}
+	if CandidateScorerType(typeValue) == CandidateScorerInt64Distance {
+		return nil
 	}
 	if rawDirection, ok := object["direction"]; ok {
 		direction, err := decodeRuleString(rawDirection, "$.scoring.params.direction")
@@ -621,6 +626,28 @@ func parseSeedSelectionConfig(raw json.RawMessage, schema *contract.Contract) (S
 			return SeedOrderPolicyConfig{}, seedErr
 		}
 		config.RandomSeed = seed
+	case SeedOrderLatestOldestWeighted:
+		if err := checkRuleJSONFields(params, "$.seedSelection.params", "latestWeight", "oldestWeight"); err != nil {
+			return SeedOrderPolicyConfig{}, err
+		}
+		latest, latestErr := requiredRuleInt64(params, "latestWeight", "$.seedSelection.params.latestWeight")
+		if latestErr != nil {
+			return SeedOrderPolicyConfig{}, latestErr
+		}
+		if latest < 0 || latest > maxSeedOrderWeight {
+			return SeedOrderPolicyConfig{}, ruleJSONError("$.seedSelection.params.latestWeight", "INVALID_VALUE", "weight must be between 0 and %d", maxSeedOrderWeight)
+		}
+		oldest, oldestErr := requiredRuleInt64(params, "oldestWeight", "$.seedSelection.params.oldestWeight")
+		if oldestErr != nil {
+			return SeedOrderPolicyConfig{}, oldestErr
+		}
+		if oldest < 0 || oldest > maxSeedOrderWeight {
+			return SeedOrderPolicyConfig{}, ruleJSONError("$.seedSelection.params.oldestWeight", "INVALID_VALUE", "weight must be between 0 and %d", maxSeedOrderWeight)
+		}
+		if latest == 0 && oldest == 0 {
+			return SeedOrderPolicyConfig{}, ruleJSONError("$.seedSelection.params", "INVALID_VALUE", "weights must not both be zero")
+		}
+		config.LatestWeight, config.OldestWeight = latest, oldest
 	default:
 		return SeedOrderPolicyConfig{}, ruleJSONError("$.seedSelection.type", "UNKNOWN_SEED_SELECTION_TYPE", "unsupported seed selection type %q", typeValue)
 	}

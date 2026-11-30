@@ -7,6 +7,8 @@
 ## 决策与评估
 
 - [设计变更记录](change-log.md)
+- [提议：通用 Fact 算子与配置型 Provider](adr/configurable-fact-operators.md)
+- [ADR：按多属性加权距离给候选评分](adr/weighted-candidate-distance.md)
 - [匹配内核的外部日志接入与逻辑节点时间线](adr/structured-logging-and-match-replay.md)
 - [ADR：物理节点独立匹配配额与只注入模式](adr/simulator-round-match-limits.md)
 - [ADR：票据创建时间作为内建属性](adr/builtin-create-time.md)

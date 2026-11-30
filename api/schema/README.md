@@ -20,6 +20,10 @@
 Seed Selection 和运行时参数。Contract、Prefilter 和 Evaluation 的内部结构继续复用
 对应的 v3 schema。
 
+Seed Selection 的 `latest_oldest_weighted` 同时要求 `latestWeight` 和 `oldestWeight`：
+二者为 0 至 2147483647 的整数，且不能同时为 0。权重是相对值，0 表示禁用相应方向；
+最新方向按入队顺序，最早方向按创建时间。
+
 规则 ID 和部署身份使用 `uint64`。规则文档、场景和 HTTP 输出以规范十进制字符串保存 ID，
 以便浏览器读取完整数值。Go 输入也可使用精确 JSON 整数。`namespace` 是可选文本别名，
 规则身份只由 RuleID 决定。详见
@@ -34,7 +38,7 @@ JSON Schema 2020-12 校验器注册上述文件，再编译场景或规则根 Sc
 
 Schema 负责 JSON 形状、字段和基础类型的快速校验。以下语义仍只能由 Go 生产编译器
 最终确认：Contract 内名称唯一性、Attribute/Fact 引用与 scope、index 绑定、Prefilter
-scope lattice、复杂度预算和运行时 provider 绑定。
+scope lattice、复杂度预算、`int64_distance` 按字段名去重及权重总量边界、运行时 provider 绑定。
 
 因此客户端的保存流程必须同时满足：
 

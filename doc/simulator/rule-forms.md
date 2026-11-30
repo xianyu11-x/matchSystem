@@ -14,14 +14,15 @@ Rules（规则配置页）管理独立的 `match-rule/v1` 规则库。可在规�
 | 字段契约 / 高级 Limits | maxBytes、maxDepth、maxChildren、maxStringBytes、maxIndexes、maxAttributes、maxFacts、maxValues、maxDocumentValues、maxQueryValues；可清除恢复默认 |
 | 预筛选 | 全部 8 个 Bitmap 操作的类型化输入、条件分支、关联索引；runtime.containsProbeThreshold 可省略或设置 |
 | 加入与成局 | canJoin、canComplete 的全部 38 个 Scalar 操作；常量、来源/字段、比较、算术、clamp、steps、集合等 |
-| 种子顺序 | arrival、oldest、int64_priority 的 field/direction、random 的 randomSeed |
-| 候选评分 | constant.value；created_at.direction/weight；int64_field.field/direction/weight/missingScore |
+| 种子顺序 | arrival、oldest、int64_priority 的 field/direction、random 的 randomSeed、latest_oldest_weighted 的 latestWeight/oldestWeight |
+| 候选评分 | constant.value、created_at.direction/weight、int64_field.field/direction/weight/missingScore、int64_distance.fields 中每项的 field/weight |
 | 运行预算 | maxPlayers、candidateScoringLimitPerSeed、candidateLimitPerSeed、attemptLimitPerProduceMatch、attemptLimitPerMatchRound |
 | 规则身份 | 部署引用由正 `uint64` 十进制 `ruleId` 决定，`namespace` 是可选文本别名 |
 | 规则生命周期 | 新建安全空规则、复制规则至新身份、删除规则、导入和导出规则文件 |
 
 `schemaVersion` 和表达式 `resultType` 由版本与输入类型决定，不作为自由文本修改。
 物理节点的调度选择器在拓扑中配置。每条匹配规则的 SeedOrder（种子顺序）由上表的种子表单编辑。
+混合种子策略的权重可以直接填写相对比例，单侧设为 `0` 时关闭该方向。[种子参数](../match-system/parameters.md#seedselection)
 
 ## 新建、复制与删除
 
@@ -58,7 +59,9 @@ NodeInspector（节点检查器）复用同一表单。集合逐项编辑可以�
 Provider 自描述能力在逻辑节点装载时校验。
 
 `candidateLimitPerSeed` 可以大于评分上限，核心实际保留数同时受两者约束。
-`weight` 必须大于 0，留空默认 1；`missingScore` 属于最终分数空间，不再乘权重。
+`created_at` 和 `int64_field` 的 `weight` 留空默认 1，`int64_field.missingScore` 属于最终分数空间。
+`int64_distance` 支持逐行添加属性和权重，每行需要填写有限正权重。可选字段来自规则契约和
+内建 `int64` 属性，具体语义见[多属性距离](../match-system/parameters.md#int64_distance-多属性距离)。
 `containsProbeThreshold` 留空或 0 使用 4096。
 
 ## 边界

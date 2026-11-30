@@ -57,6 +57,9 @@ flowchart TD
 本轮时间并启动 seed stream。宿主在本轮 `ProduceMatch` 消费结束前不得调用 `Add`；
 新 Ticket 由宿主自行暂存，在下一轮开始前投递，核心不保证轮内添加的快照或延迟缓冲。
 
+`latest_oldest_weighted` 将最新入池和等待最久两个方向合成一条 Seed 流。两端共享轮内去重，
+权重累计保留到下一轮，轮次和调用的尝试上限按有效 Seed 计算。[参数与顺序](parameters.md#seedselection)
+
 一次 `LogicalNode.ProduceMatch(ctx)` 中，每个 Seed 按以下顺序评估。Tick Fact 在首个 Seed 预留后准备，
 供该次调用的所有 Seed 尝试复用。
 
@@ -100,7 +103,7 @@ reserve seed
   Match Fact。没有 Match scope Fact 的 Contract 不调用 Provider。
 - `scoring` 是 RuleJSON 中绑定到该 LogicalNode 的内置评分配置。它每次读取 seed、
   candidate、`Now`、Tick/seed/candidate Fact 的借用只读视图；它不能读取已有 Match 成员或
-  Match Fact。当前支持 `constant`、`created_at`、`int64_field`。评分错误或非有限值会使
+  Match Fact。评分类型见[评分参数](parameters.md#scoring)。评分错误或非有限值会使
   本次匹配尝试 fail closed。
 - `CanJoin` 可以读 seed 属性、seed Fact、Tick Fact、candidate 属性、candidate Fact
   和加入前的完整 Match Fact，但不能读 Match 内已有成员数据。

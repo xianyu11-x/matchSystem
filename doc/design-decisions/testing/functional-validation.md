@@ -5,6 +5,39 @@
 
 ## 核心匹配
 
+### 加权种子策略
+
+2026-11-30，在未提交工作区、Windows x64、Go 1.24.6 环境执行 `go test ./... -count=1`
+和 `go vet ./...`，均通过。全量测试使用 Python 3.14.2 解释器运行已有的 Provider 集成场景。
+
+[核心策略测试](../../../pkg/matchsystem/seed_order_weighted_test.go)覆盖 `51:49` 在 100 个单
+尝试轮中的精确分配、`80:20` 短轮、不同的入池时间与创建时间排序、跨分支去重、单侧零权重、
+撤销、成局移除和落选种子恢复。[规则表单到运行时测试](../../../internal/simulator/rule_form_runtime_test.go)
+通过实际成局成员验证相对权重配置送达核心。配置语义见[种子参数](../../match-system/parameters.md#seedselection)。
+
+Web 类型检查和生产构建通过。全量测试通过，共 50 个文件、307 项。[Web 回归](../../../apps/web/src/lib/weightedSeedSelection.test.ts)
+覆盖结构校验、实际权重值和表单往返。Vite 报出既有的分块大小提示。
+
+### 多属性加权距离评分
+
+2026-11-30，在未提交工作区使用 Windows x64、Go 1.24.6、Node 24.16.0 和 Python 3.14.2 验证。
+
+- Go 全量测试 `go test ./... -count=1` 和 `go vet ./...` 通过。全量测试使用显式 Python
+  解释器，并允许本机回环 HTTP 和 Windows 进程查询。[核心成组测试](../../../pkg/matchsystem/rule_algorithm_integration_test.go)
+  和[模拟器成组测试](../../../internal/simulator/rule_form_runtime_test.go)覆盖双侧距离、权重改变入选结果、
+  缺字段排后及原有平局顺序。
+- [核心评分测试](../../../pkg/matchsystem/candidate_scorer_builtin_test.go)覆盖完整 `int64` 差值和
+  加权总距离的有限值边界。[规则编译测试](../../../pkg/matchsystem/rule_config_test.go)覆盖空数组、重复字段、
+  属性类型和非法权重。
+- 距离评分接入通用参数解码后，补充两个入口的键名大小写测试，以及数组第二项的错误路径回归。
+  在 Windows x64、Go 1.24.6 下复跑 `go test ./... -count=1` 和 `go vet ./...`，均通过。
+- `npm --prefix apps/web test` 通过，共 49 个文件、304 项。`npm --prefix apps/web run build`
+  通过，Vite 报出既有的分块大小提示。[Web 测试](../../../apps/web/src/lib/distanceScoring.test.ts)
+  覆盖 Ajv 校验、表单增删和配置往返。[离线校验器回归测试](../../../Skills/create-match-rule-json/scripts/test_validate_rule.py)
+  共 18 项通过。
+
+使用方式见[评分参数](../../match-system/parameters.md#int64_distance-多属性距离)。
+
 ### 固定回放消息与外部日志兼容
 
 2026-11-24，基于未提交工作区，在 Windows x64 验证最终便携包及其 sidecar。实际运行产生的

@@ -65,9 +65,8 @@ Fact 层猜测值。Provider 契约由对应测试显式使用 `fact.Validator` 
 
 ## 内置评分与 Match Fact
 
-评分配置位于同一 RuleJSON 的 `scoring` section，而不是 Evaluation section。当前支持
-`constant`（固定值）、`created_at`（按 Ticket 创建时间和方向，可选权重）和
-`int64_field`（按 Contract 声明的 int64 Attribute，可选权重和缺失值分数）。评分只
+评分配置位于同一 RuleJSON 的 [`scoring` section](../parameters.md#scoring)，支持固定分数、
+按创建时间、按字段和按候选与种子的多属性加权距离排序。评分只
 接收 seed、candidate、`Now`、Tick/seed/candidate Fact 的只读快照，不接收 Match 或
 Match Fact；它只负责候选排序，不能替代 `canJoin`。
 

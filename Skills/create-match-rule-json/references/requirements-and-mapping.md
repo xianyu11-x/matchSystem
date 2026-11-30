@@ -66,7 +66,7 @@
 
 Attribute 与 Fact 名称在一个 Contract 内全局唯一。不要把自然语言中的“单个字符串”擅自解释为 `strings` 且 `maxValues: 1`；先确认其项目数据表示。
 
-`createTime` 是内建只读 `int64` Attribute，值直接来自 `Ticket.CreatedAt`，无需声明；这是保留名，不得在 `attributes` 或 `facts` 中重复声明，也不得写入 Ticket 属性 map。需要按该值索引时，可在 `indexes` 声明 `{"type":"int64_range","name":"createTime"}`。允许的表达式上下文可用 `seed_attributes` 引用，`canJoin` 也可用 `candidate_attributes`；`int64_field` 评分和 `int64_priority` 种子选择也可引用它。宿主负责填写 `Ticket.CreatedAt` 并约定时间单位；模拟器使用 Unix 毫秒。详见 checkout 的 `doc/match-system/reference/logical-node-contract.md`。
+`createTime` 是内建只读 `int64` Attribute，值直接来自 `Ticket.CreatedAt`，无需声明；这是保留名，不得在 `attributes` 或 `facts` 中重复声明，也不得写入 Ticket 属性 map。需要按该值索引时，可在 `indexes` 声明 `{"type":"int64_range","name":"createTime"}`。允许的表达式上下文可用 `seed_attributes` 引用，`canJoin` 也可用 `candidate_attributes`；`int64_field`、`int64_distance` 评分和 `int64_priority` 种子选择也可引用它。宿主负责填写 `Ticket.CreatedAt` 并约定时间单位；模拟器使用 Unix 毫秒。详见 checkout 的 `doc/match-system/reference/logical-node-contract.md`。
 
 Fact 生命周期与常用 source：
 
@@ -121,6 +121,15 @@ Prefilter 只允许读取 seed Attribute、seed Object Fact 和 Tick Fact。它�
 | `constant` | `value` | 固定分数 |
 | `created_at` | `direction` | 可选 `weight` 是否使用默认 |
 | `int64_field` | `field`, `direction` | field 必须是已声明 `int64` Attribute 或内建 `createTime`；可选 `weight`、`missingScore` 是否使用默认 |
+| `int64_distance` | `fields` | 确认参与比较的字段、顺序及每个字段的权重；字段须唯一且为已声明的 `int64` Attribute 或内建 `createTime` |
+
+`int64_distance` 使用非空 `fields` 数组，每项仅含 `field` 和必需的正有限 `weight`，例如：
+
+```json
+{"type":"int64_distance","params":{"fields":[{"field":"score","weight":1},{"field":"level","weight":0.2}]}}
+```
+
+它对每个字段计算 seed 与 candidate 的绝对差，按权重求和，距离越小排序越靠前。seed 或 candidate 缺少任何指定字段时，该候选排在字段齐全者之后。字段的最大可能差值为 `uint64` 最大值；使用 `float64` 按字段顺序分别乘权重并累加的最大总距离必须严格小于 `float64` 最大值，以保证缺失值排在最后。此类型没有 `direction` 或 `missingScore` 参数，不要将缺失策略或权重默认为其他值。
 
 如果自然语言只说“优先”，必须确认优先字段、方向和缺失值策略，不能替用户决定。
 

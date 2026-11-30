@@ -79,6 +79,36 @@
               }
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "params"],
+          "properties": {
+            "type": {"const": "int64_distance"},
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["fields"],
+              "properties": {
+                "fields": {
+                  "description": "Use distinct int64 attribute names. The Go compiler validates field references and the combined weight bound.",
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["field", "weight"],
+                    "properties": {
+                      "field": {"type": "string", "minLength": 1},
+                      "weight": {"type": "number", "exclusiveMinimum": 0}
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     },
@@ -100,6 +130,28 @@
           "properties": {
             "type": {"const": "oldest"},
             "params": {"type": "object", "additionalProperties": false}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "params"],
+          "properties": {
+            "type": {"const": "latest_oldest_weighted"},
+            "params": {
+              "description": "Relative smooth-round-robin weights for newest arrival and earliest creation; zero disables the corresponding branch.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["latestWeight", "oldestWeight"],
+              "properties": {
+                "latestWeight": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+                "oldestWeight": {"type": "integer", "minimum": 0, "maximum": 2147483647}
+              },
+              "anyOf": [
+                {"properties": {"latestWeight": {"minimum": 1}}},
+                {"properties": {"oldestWeight": {"minimum": 1}}}
+              ]
+            }
           }
         },
         {

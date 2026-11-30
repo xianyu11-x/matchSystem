@@ -278,8 +278,8 @@ export const demoCapabilities: Capabilities = {
     'prefilter/v3',
     'evaluation/v3',
   ],
-  candidateScorers: ['constant', 'created_at', 'int64_field'],
-  seedSelections: ['arrival', 'oldest', 'int64_priority', 'random'],
+  candidateScorers: ['constant', 'created_at', 'int64_field', 'int64_distance'],
+  seedSelections: ['arrival', 'oldest', 'latest_oldest_weighted', 'int64_priority', 'random'],
   sources: [
     'seed_attributes',
     'seed_facts',

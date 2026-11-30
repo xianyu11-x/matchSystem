@@ -247,6 +247,57 @@ func TestCompileRuleJSONScoringFieldValidation(t *testing.T) {
 	expectRuleConfigError(t, err, "$.scoring.params.field", "INVALID_VALUE")
 }
 
+func TestCompileRuleJSONDistanceScoringValidation(t *testing.T) {
+	const original = `"scoring":{"type":"constant","params":{"value":1}}`
+	for _, test := range []struct {
+		name, params, path, code string
+	}{
+		{name: "missing fields", params: `{}`, path: "$.scoring.params.fields", code: "MISSING_FIELD"},
+		{name: "empty fields", params: `{"fields":[]}`, path: "$.scoring.params.fields", code: "INVALID_VALUE"},
+		{name: "fields is object", params: `{"fields":{}}`, path: "$.scoring.params.fields", code: "TYPE_MISMATCH"},
+		{name: "uppercase fields", params: `{"Fields":[{"field":"priority","weight":1}]}`, path: "$.scoring.params.Fields", code: "UNKNOWN_FIELD"},
+		{name: "mixed fields casing", params: `{"fields":[{"field":"priority","weight":1}],"Fields":[]}`, path: "$.scoring.params.Fields", code: "UNKNOWN_FIELD"},
+		{name: "item is number", params: `{"fields":[1]}`, path: "$.scoring.params.fields[0]", code: "TYPE_MISMATCH"},
+		{name: "uppercase item field", params: `{"fields":[{"Field":"priority","weight":1}]}`, path: "$.scoring.params.fields[0].Field", code: "UNKNOWN_FIELD"},
+		{name: "mixed item field casing", params: `{"fields":[{"field":"priority","Field":"priority","weight":1}]}`, path: "$.scoring.params.fields[0].Field", code: "UNKNOWN_FIELD"},
+		{name: "uppercase item weight", params: `{"fields":[{"field":"priority","Weight":1}]}`, path: "$.scoring.params.fields[0].Weight", code: "UNKNOWN_FIELD"},
+		{name: "mixed item weight casing", params: `{"fields":[{"field":"priority","weight":1,"Weight":2}]}`, path: "$.scoring.params.fields[0].Weight", code: "UNKNOWN_FIELD"},
+		{name: "missing field", params: `{"fields":[{"weight":1}]}`, path: "$.scoring.params.fields[0].field", code: "MISSING_FIELD"},
+		{name: "empty field", params: `{"fields":[{"field":"","weight":1}]}`, path: "$.scoring.params.fields[0].field", code: "INVALID_VALUE"},
+		{name: "field is number", params: `{"fields":[{"field":1,"weight":1}]}`, path: "$.scoring.params.fields[0].field", code: "TYPE_MISMATCH"},
+		{name: "missing weight", params: `{"fields":[{"field":"priority"}]}`, path: "$.scoring.params.fields[0].weight", code: "MISSING_FIELD"},
+		{name: "weight is string", params: `{"fields":[{"field":"priority","weight":"1"}]}`, path: "$.scoring.params.fields[0].weight", code: "TYPE_MISMATCH"},
+		{name: "zero weight", params: `{"fields":[{"field":"priority","weight":0}]}`, path: "$.scoring.params.fields[0].weight", code: "INVALID_VALUE"},
+		{name: "negative weight", params: `{"fields":[{"field":"priority","weight":-1}]}`, path: "$.scoring.params.fields[0].weight", code: "INVALID_VALUE"},
+		{name: "excessive weight", params: `{"fields":[{"field":"priority","weight":1e300}]}`, path: "$.scoring.params.fields[0].weight", code: "INVALID_VALUE"},
+		{name: "unknown item field", params: `{"fields":[{"field":"priority","weight":1,"extra":true}]}`, path: "$.scoring.params.fields[0].extra", code: "UNKNOWN_FIELD"},
+		{name: "duplicate field", params: `{"fields":[{"field":"priority","weight":1},{"field":"priority","weight":1}]}`, path: "$.scoring.params.fields[1].field", code: "INVALID_VALUE"},
+		{name: "unknown attribute", params: `{"fields":[{"field":"missing","weight":1}]}`, path: "$.scoring.params.fields[0].field", code: "ATTRIBUTE_NOT_FOUND"},
+		{name: "custom missing score", params: `{"fields":[{"field":"priority","weight":1}],"missingScore":1}`, path: "$.scoring.params.missingScore", code: "UNKNOWN_FIELD"},
+		{name: "null weight", params: `{"fields":[{"field":"priority","weight":null}]}`, path: "$.scoring.params.fields[0].weight", code: "NULL_NOT_ALLOWED"},
+		{name: "duplicate JSON key", params: `{"fields":[{"field":"priority","weight":1,"weight":2}]}`, path: "$.scoring.params.fields[0].weight", code: "DUPLICATE_KEY"},
+		{name: "second item is number", params: `{"fields":[{"field":"priority","weight":1},2]}`, path: "$.scoring.params.fields[1]", code: "TYPE_MISMATCH"},
+		{name: "second item field is number", params: `{"fields":[{"field":"priority","weight":1},{"field":1,"weight":1}]}`, path: "$.scoring.params.fields[1].field", code: "TYPE_MISMATCH"},
+		{name: "second item weight is string", params: `{"fields":[{"field":"priority","weight":1},{"field":"createTime","weight":"1"}]}`, path: "$.scoring.params.fields[1].weight", code: "TYPE_MISMATCH"},
+		{name: "second item mixed casing", params: `{"fields":[{"field":"priority","weight":1},{"field":"createTime","Field":"priority","weight":1}]}`, path: "$.scoring.params.fields[1].Field", code: "UNKNOWN_FIELD"},
+		{name: "empty field before invalid weight", params: `{"fields":[{"field":"","weight":"1"}]}`, path: "$.scoring.params.fields[0].field", code: "INVALID_VALUE"},
+		{name: "duplicate field before invalid weight", params: `{"fields":[{"field":"priority","weight":1},{"field":"priority","weight":"1"}]}`, path: "$.scoring.params.fields[1].field", code: "INVALID_VALUE"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			replacement := `"scoring":{"type":"int64_distance","params":` + test.params + `}`
+			_, err := CompileRuleJSON([]byte(strings.Replace(validRuleJSON(), original, replacement, 1)))
+			expectRuleConfigError(t, err, test.path, test.code)
+		})
+	}
+	valid := `"scoring":{"type":"int64_distance","params":{"fields":[{"field":"priority","weight":1},{"field":"createTime","weight":0.2}]}}`
+	if _, err := CompileRuleJSON([]byte(strings.Replace(validRuleJSON(), original, valid, 1))); err != nil {
+		t.Fatalf("distance scorer with a builtin attribute should compile: %v", err)
+	}
+	wrongType := strings.Replace(validRuleJSON(), `{"name":"priority","type":"int64"}`, `{"name":"priority","type":"strings","maxValues":1}`, 1)
+	_, err := CompileRuleJSON([]byte(strings.Replace(wrongType, original, valid, 1)))
+	expectRuleConfigError(t, err, "$.scoring.params.fields[0].field", "ATTRIBUTE_TYPE_MISMATCH")
+}
+
 func TestCompileRuleJSONRuntimeValidation(t *testing.T) {
 	zero := strings.Replace(validRuleJSON(), `"candidateLimitPerSeed":128`, `"candidateLimitPerSeed":0`, 1)
 	_, err := CompileRuleJSON([]byte(zero))

@@ -155,7 +155,10 @@ export function validateRuleDocument(
     ['scoring', rule.scoring],
     ['seedSelection', rule.seedSelection],
   ] as const) {
-    const name = 'field' in config.params ? config.params.field : undefined
+    const name =
+      config.params && typeof config.params === 'object' && 'field' in config.params
+        ? config.params.field
+        : undefined
     if (
       name !== undefined &&
       !effectiveAttributes(rule.contract, builtins).some(
@@ -163,6 +166,18 @@ export function validateRuleDocument(
       )
     )
       errors.push(semanticIssue(`/${kind}/params/field`, '必须选择已声明的 int64 属性'))
+  }
+  if (rule.scoring.type === 'int64_distance' && Array.isArray(rule.scoring.params?.fields)) {
+    const names = new Set<string>()
+    const attributes = effectiveAttributes(rule.contract, builtins)
+    rule.scoring.params.fields.forEach((item, index) => {
+      if (!item || typeof item.field !== 'string') return
+      const path = `/scoring/params/fields/${index}/field`
+      if (!attributes.some((field) => field.name === item.field && field.type === 'int64'))
+        errors.push(semanticIssue(path, '必须选择已声明的 int64 属性'))
+      if (names.has(item.field)) errors.push(semanticIssue(path, '距离评分属性不能重复'))
+      names.add(item.field)
+    })
   }
   const graphResult = validateGraph(rule.graph, rule.contract, builtins)
   errors.push(...graphResult.errors)

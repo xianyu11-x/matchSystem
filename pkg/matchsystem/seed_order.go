@@ -11,10 +11,11 @@ import (
 type SeedOrderPolicyKind string
 
 const (
-	SeedOrderArrival       SeedOrderPolicyKind = "arrival"
-	SeedOrderOldest        SeedOrderPolicyKind = "oldest"
-	SeedOrderInt64Priority SeedOrderPolicyKind = "int64_priority"
-	SeedOrderRandom        SeedOrderPolicyKind = "random"
+	SeedOrderArrival              SeedOrderPolicyKind = "arrival"
+	SeedOrderOldest               SeedOrderPolicyKind = "oldest"
+	SeedOrderInt64Priority        SeedOrderPolicyKind = "int64_priority"
+	SeedOrderRandom               SeedOrderPolicyKind = "random"
+	SeedOrderLatestOldestWeighted SeedOrderPolicyKind = "latest_oldest_weighted"
 )
 
 type SeedPriorityDirection string
@@ -32,6 +33,9 @@ type SeedOrderPolicyConfig struct {
 	PriorityField     string
 	PriorityDirection SeedPriorityDirection
 	RandomSeed        int64
+	// LatestWeight 和 OldestWeight 用于加权策略，范围均为 0 至 2147483647，且不能同时为零。
+	LatestWeight int64
+	OldestWeight int64
 }
 
 // seedSchedulerConfig controls how one LogicalNode consumes seeds after the
@@ -113,6 +117,21 @@ func NewSeedOrderPolicy(config SeedOrderPolicyConfig) (SeedOrderRuntime, error) 
 		return &randomSeedOrderPolicy{
 			random:    rand.New(rand.NewSource(config.RandomSeed)),
 			positions: make(map[TicketID]int),
+		}, nil
+	case SeedOrderLatestOldestWeighted:
+		if config.LatestWeight < 0 || config.LatestWeight > maxSeedOrderWeight ||
+			config.OldestWeight < 0 || config.OldestWeight > maxSeedOrderWeight ||
+			config.LatestWeight+config.OldestWeight == 0 {
+			return nil, fmt.Errorf("weights for %q seed order must be between 0 and %d and not both zero", kind, maxSeedOrderWeight)
+		}
+		return &latestOldestWeightedSeedOrderPolicy{
+			latestWeight: config.LatestWeight,
+			oldestWeight: config.OldestWeight,
+			arrival: arrivalSeedOrderPolicy{
+				entries: list.New(),
+				active:  make(map[TicketID]*list.Element),
+			},
+			oldest: oldestSeedOrderPolicy{active: make(map[TicketID]*oldestSeedEntry)},
 		}, nil
 	default:
 		return nil, fmt.Errorf("unsupported seed order policy %q", kind)

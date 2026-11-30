@@ -18,9 +18,8 @@
 3. Prefilter 私有拥有 Bitmap expression、索引查询 sidecar 和 Roaring 执行；它返回不可变
    `Plan`，没有候选扫描兜底。
 4. Evaluation 只编译 `canJoin` 与 `canComplete` 两个 Bool 谓词。候选评分从 RuleJSON
-   的 `scoring(type+params)` 编译，当前支持 `constant`、`created_at`、`int64_field`；
-   Seed 选择从 `seedSelection(type+params)` 编译，支持 `arrival`、`oldest`、
-   `int64_priority`、`random`。
+   的 `scoring(type+params)` 编译，类型见[评分参数](../../match-system/parameters.md#scoring)。
+   Seed 选择从 `seedSelection(type+params)` 编译，类型见[种子参数](../../match-system/parameters.md#seedselection)。
 5. Match Fact 只有 `MatchFactProvider.Initialize/OnJoin` 可以产生。每次调用返回
    完整快照，`seedEvaluator` clone 并在本次评估中持有；Provider 契约由测试保证，生产
    路径不重复执行 Fact Validator。成功 Match 返回后由 `ticketStore.Commit` 原子消费

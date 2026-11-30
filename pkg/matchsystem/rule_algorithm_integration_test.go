@@ -200,6 +200,85 @@ func TestMatchRuleJSONScoringInt64FieldControlsMissingScoreAndDirection(t *testi
 	}
 }
 
+func TestMatchRuleJSONScoringInt64DistanceRanksCandidates(t *testing.T) {
+	const distanceContract = `{
+		"schemaVersion":"logical-node-contract/v3",
+		"attributes":[{"name":"partition","type":"strings","maxValues":1},{"name":"rating","type":"int64"},{"name":"level","type":"int64"}],
+		"facts":[{"name":"match-count","type":"int64","scope":"match"}],
+		"indexes":[{"type":"multi_value","name":"partition","keyType":"string","maxDocumentValues":1,"maxQueryValues":1}]
+	}`
+	ticket := func(id TicketID, values map[string]int64) *Ticket {
+		return &Ticket{TicketID: id, StringLists: map[string][]string{"partition": {"blue"}}, Int64Values: values}
+	}
+	for i, test := range []struct {
+		name          string
+		levelWeight   float64
+		seed          *Ticket
+		candidates    []*Ticket
+		wantCandidate TicketID
+	}{
+		{
+			name: "level weight favors rating match", levelWeight: 0.1,
+			seed: ticket(301, map[string]int64{"rating": 100, "level": 10}),
+			candidates: []*Ticket{
+				ticket(302, map[string]int64{"rating": 100}),
+				ticket(303, map[string]int64{"rating": 101, "level": 30}),
+				ticket(304, map[string]int64{"rating": 104, "level": 10}),
+			},
+			wantCandidate: 303,
+		},
+		{
+			name: "level weight changes ranking", levelWeight: 0.2,
+			seed: ticket(311, map[string]int64{"rating": 100, "level": 10}),
+			candidates: []*Ticket{
+				ticket(312, map[string]int64{"rating": 100}),
+				ticket(313, map[string]int64{"rating": 101, "level": 30}),
+				ticket(314, map[string]int64{"rating": 104, "level": 10}),
+			},
+			wantCandidate: 314,
+		},
+		{
+			name: "equal distance uses docID order", levelWeight: 0.2,
+			seed: ticket(321, map[string]int64{"rating": 100, "level": 10}),
+			candidates: []*Ticket{
+				ticket(322, map[string]int64{"rating": 100}),
+				ticket(323, map[string]int64{"rating": 99, "level": 10}),
+				ticket(324, map[string]int64{"rating": 101, "level": 10}),
+			},
+			wantCandidate: 323,
+		},
+		{
+			name: "missing seed uses docID order", levelWeight: 0.2,
+			seed: ticket(331, map[string]int64{"rating": 100}),
+			candidates: []*Ticket{
+				ticket(332, map[string]int64{"rating": 500, "level": 1}),
+				ticket(333, map[string]int64{"rating": 100, "level": 10}),
+			},
+			wantCandidate: 332,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			key := identity.LogicalNodeKey{Rule: identity.RuleKey{RuleID: uint64(110 + i)}, PlacementID: 110}
+			scoring := fmt.Sprintf(`{"type":"int64_distance","params":{"fields":[{"field":"rating","weight":1},{"field":"level","weight":%g}]}}`, test.levelWeight)
+			node := newAlgorithmIntegrationNode(t, key, distanceContract,
+				integrationBluePrefilterJSON, integrationMatchCountEvaluationJSON,
+				scoring, `{"type":"arrival","params":{}}`, logicalNodeConfig{
+					CandidateLimitPerSeed: 1,
+					MaxPlayers:            2,
+					SeedScheduler: seedSchedulerConfig{
+						AttemptLimitPerProduceMatch: 1,
+						AttemptLimitPerMatchRound:   1,
+					},
+				}, integrationMatchFactProvider{})
+			addIntegrationTickets(t, node, append([]*Ticket{test.seed}, test.candidates...)...)
+			match := produceIntegrationMatch(t, node, 600)
+			if len(match.Tickets) != 2 || match.Tickets[1].TicketID != test.wantCandidate {
+				t.Fatalf("distance scorer selected Tickets %v, want candidate %d", match.Tickets, test.wantCandidate)
+			}
+		})
+	}
+}
+
 func TestMatchRuleJSONSeedSelectionControlsFirstSeed(t *testing.T) {
 	tests := []struct {
 		name          string

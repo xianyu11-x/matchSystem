@@ -150,7 +150,9 @@ error、取消仍会 fail closed；Provider panic 不被捕获，直接传播。
 - `constant`：返回 `params.value`；
 - `created_at`：按 Ticket 的 `CreatedAt` 和 `direction` 评分，可选 `weight`；
 - `int64_field`：读取 Contract 中声明的 int64 Attribute，按 `direction` 评分，可选
-  `weight` 和缺失值的 `missingScore`。
+  `weight` 和缺失值的 `missingScore`；
+- `int64_distance` 按候选与种子的多个 `int64` 属性的加权绝对距离排序，距离小的优先。
+  配置示例见[多属性距离](parameters.md#int64_distance-多属性距离)。
 
 评分只读取 seed/candidate Ticket、Tick/seed/candidate Object Fact 和固定的 `Now`，不能
 读取 Match Fact 或已有成员；非有限分数会被拒绝。评分实现由 RuleJSON 编译并固定到

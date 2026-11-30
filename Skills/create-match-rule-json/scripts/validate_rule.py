@@ -105,10 +105,15 @@ class Validator:
         if type(value) not in (int, float):
             self.error(path, "TYPE_MISMATCH", "number is required")
             return None
-        if not math.isfinite(value):
+        try:
+            parsed = float(value)
+        except OverflowError:
             self.error(path, "INVALID_VALUE", "number must be finite")
             return None
-        return value
+        if not math.isfinite(parsed):
+            self.error(path, "INVALID_VALUE", "number must be finite")
+            return None
+        return parsed
 
     def array(self, value: Any, path: str, minimum: Optional[int] = None) -> Optional[List[Any]]:
         if type(value) is not list:
@@ -143,7 +148,7 @@ class Validator:
             if namespace is not None and rule_id is not None:
                 self.rule_key = {"ruleId": str(rule_id)}
         self.contract(obj.get("contract")); self.prefilter(obj.get("prefilter"))
-        self.evaluation(obj.get("evaluation")); self.scoring(obj.get("scoring"))
+        self.evaluation(obj.get("evaluation")); self.scoring(obj.get("scoring"), obj.get("contract"))
         self.seed(obj.get("seedSelection")); self.runtime(obj.get("runtime"))
 
     def contract(self, value: Any) -> None:
@@ -245,12 +250,17 @@ class Validator:
         if obj is None: return
         self.version(obj.get("schemaVersion"), "$.evaluation.schemaVersion", VERSIONS["evaluation"]); self.expression(obj.get("canJoin"), "$.evaluation.canJoin", "bool"); self.expression(obj.get("canComplete"), "$.evaluation.canComplete", "bool")
 
-    def scoring(self, value: Any) -> None:
+    def scoring(self, value: Any, contract: Any) -> None:
         obj = self.obj(value, "$.scoring", ("type", "params"), ("type", "params"))
         if obj is None: return
-        kind = self.enum(obj.get("type"), "$.scoring.type", ("constant", "created_at", "int64_field")); path = "$.scoring.params"
-        params = self.obj(obj.get("params"), path, allowed=("value", "field", "direction", "weight", "missingScore"))
+        kind = self.enum(obj.get("type"), "$.scoring.type", ("constant", "created_at", "int64_field", "int64_distance")); path = "$.scoring.params"
+        allowed_params = ("fields",) if kind == "int64_distance" else ("value", "field", "direction", "weight", "missingScore")
+        required_params = ("fields",) if kind == "int64_distance" else ()
+        params = self.obj(obj.get("params"), path, required=required_params, allowed=allowed_params)
         if params is None or kind is None: return
+        if kind == "int64_distance":
+            self.distance_scoring(params, path, contract)
+            return
         required = ["value"] if kind == "constant" else ["direction"] if kind == "created_at" else ["field", "direction"]
         allowed = required + ([] if kind == "constant" else ["weight"] if kind == "created_at" else ["weight", "missingScore"])
         if "field" in params: self.string(params["field"], path + ".field", True)
@@ -259,6 +269,44 @@ class Validator:
             if name in params: self.number(params[name], path + "." + name)
         if "weight" in params and type(params["weight"]) in (int, float) and params["weight"] <= 0: self.error(path + ".weight", "INVALID_VALUE", "weight must be greater than zero")
         self.obj(params, path, required, allowed)
+
+    def distance_scoring(self, params: Dict[str, Any], path: str, contract: Any) -> None:
+        if "fields" not in params or params["fields"] is None:
+            return
+        fields = self.array(params["fields"], path + ".fields", 1)
+        if fields is None:
+            return
+
+        attributes = {"createTime": "int64"}
+        if type(contract) is dict and type(contract.get("attributes")) is list:
+            for attribute in contract["attributes"]:
+                if type(attribute) is dict and type(attribute.get("name")) is str and attribute["name"] != "createTime":
+                    attributes[attribute["name"]] = attribute.get("type")
+        seen = set()
+        worst_distance = 0.0
+        for i, item in enumerate(fields):
+            item_path = "%s.fields[%d]" % (path, i)
+            entry = self.obj(item, item_path, ("field", "weight"), ("field", "weight"))
+            if entry is None:
+                continue
+            if "field" in entry and entry["field"] is not None:
+                name = self.string(entry["field"], item_path + ".field", True)
+                if name is not None:
+                    if name in seen:
+                        self.error(item_path + ".field", "INVALID_VALUE", "field must be unique")
+                    seen.add(name)
+                    if attributes.get(name) != "int64":
+                        self.error(item_path + ".field", "INVALID_VALUE", "field must be a declared int64 attribute or builtin createTime")
+            if "weight" in entry and entry["weight"] is not None:
+                weight = self.number(entry["weight"], item_path + ".weight")
+                if weight is not None:
+                    if weight <= 0:
+                        self.error(item_path + ".weight", "INVALID_VALUE", "weight must be greater than zero")
+                    else:
+                        # 与核心一致，按字段顺序使用 float64 乘法和加法计算最坏距离。
+                        worst_distance += float(MAX_UINT64) * weight
+        if not math.isfinite(worst_distance) or worst_distance >= sys.float_info.max:
+            self.error(path + ".fields", "INVALID_VALUE", "weighted maximum distance must be less than the maximum float64 value")
 
     def seed(self, value: Any) -> None:
         obj = self.obj(value, "$.seedSelection", ("type", "params"), ("type", "params"))

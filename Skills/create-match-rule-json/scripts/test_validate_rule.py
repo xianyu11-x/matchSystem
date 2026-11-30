@@ -3,6 +3,7 @@
 
 import copy
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -211,6 +212,94 @@ class RuleFormatTests(unittest.TestCase):
         expr["index"] = "undeclared"
         expr["target"]["expr"] = {"op": "host_checks_this_scalar"}
         self.assertEqual(self.validate(self.document_with_expr(expr)), [])
+
+    def distance_document(self, fields):
+        document = copy.deepcopy(self.rule)
+        document["contract"]["attributes"] = [
+            {"name": "score", "type": "int64"},
+            {"name": "level", "type": "int64"},
+            {"name": "rank", "type": "int64"},
+            {"name": "tags", "type": "strings", "maxValues": 1},
+        ]
+        document["contract"]["facts"] = [{"name": "fact", "type": "int64", "scope": "tick"}]
+        document["scoring"] = {"type": "int64_distance", "params": {"fields": fields}}
+        return document
+
+    def test_distance_accepts_declared_int64_and_builtin_attributes(self):
+        fields = [
+            {"field": "score", "weight": 1},
+            {"field": "level", "weight": 0.2},
+            {"field": "createTime", "weight": 5e-324},
+        ]
+        self.assertEqual(self.validate(self.distance_document(fields)), [])
+
+    def test_distance_requires_exact_nonempty_fields(self):
+        prefix = "$.scoring.params"
+        for params, suffix, code in (
+            ({}, ".fields", "MISSING_FIELD"),
+            ({"fields": None}, ".fields", "NULL_NOT_ALLOWED"),
+            ({"fields": []}, ".fields", "INVALID_VALUE"),
+            ({"fields": {}}, ".fields", "TYPE_MISMATCH"),
+            ({"fields": [None]}, ".fields[0]", "TYPE_MISMATCH"),
+            ({"fields": [{"weight": 1}]}, ".fields[0].field", "MISSING_FIELD"),
+            ({"fields": [{"field": "score"}]}, ".fields[0].weight", "MISSING_FIELD"),
+            ({"fields": [{"field": None, "weight": 1}]}, ".fields[0].field", "NULL_NOT_ALLOWED"),
+            ({"fields": [{"field": "score", "weight": None}]}, ".fields[0].weight", "NULL_NOT_ALLOWED"),
+            ({"fields": [{"field": "score", "weight": 1, "direction": "ascending"}]}, ".fields[0].direction", "UNKNOWN_FIELD"),
+            ({"fields": [{"field": "score", "weight": 1}], "missingScore": 0}, ".missingScore", "UNKNOWN_FIELD"),
+        ):
+            with self.subTest(params=params):
+                document = self.distance_document([])
+                document["scoring"]["params"] = params
+                self.assert_issue(self.validate(document), prefix + suffix, code)
+
+    def test_distance_rejects_duplicate_or_invalid_attribute_references(self):
+        for name in ("", "missing", "tags", "fact", "CreateTime", True, 1, [], {}):
+            with self.subTest(name=name):
+                fields = [{"field": name, "weight": 1}]
+                issues = self.validate(self.distance_document(fields))
+                self.assertTrue(any(issue["path"] == "$.scoring.params.fields[0].field" for issue in issues), issues)
+        for name in ("score", "createTime"):
+            with self.subTest(duplicate=name):
+                fields = [{"field": name, "weight": 1}, {"field": name, "weight": 2}]
+                self.assert_issue(self.validate(self.distance_document(fields)), "$.scoring.params.fields[1].field", "INVALID_VALUE")
+
+    def test_distance_requires_positive_finite_float64_weights(self):
+        for weight in (0, -1, True, "1", [], {}, None, float("inf"), float("-inf"), float("nan"), 10**400):
+            with self.subTest(weight=weight):
+                issues = self.validate(self.distance_document([{"field": "score", "weight": weight}]))
+                self.assertTrue(any(issue["path"] == "$.scoring.params.fields[0].weight" for issue in issues), issues)
+
+    def test_distance_checks_float64_worst_case_in_field_order(self):
+        maximum = sys.float_info.max
+        limit = maximum / float(MAX_UINT64)
+        below_limit = math.nextafter(limit, 0.0)
+        small = math.ulp(limit) * 0.3
+        score = {"field": "score", "weight": below_limit}
+        level = {"field": "level", "weight": small}
+        rank = {"field": "rank", "weight": small}
+        self.assertEqual(self.validate(self.distance_document([score])), [])
+        self.assert_issue(self.validate(self.distance_document([{"field": "score", "weight": limit}])),
+                          "$.scoring.params.fields", "INVALID_VALUE")
+        self.assert_issue(self.validate(self.distance_document([{"field": "score", "weight": maximum}])),
+                          "$.scoring.params.fields", "INVALID_VALUE")
+        self.assertEqual(self.validate(self.distance_document([score, level, rank])), [])
+        self.assert_issue(self.validate(self.distance_document([level, rank, score])),
+                          "$.scoring.params.fields", "INVALID_VALUE")
+
+    def test_cli_reports_oversized_numbers_without_crashing(self):
+        script = Path(__file__).resolve().parent / "validate_rule.py"
+        document = self.distance_document([{"field": "score", "weight": 123}])
+        encoded = json.dumps(document)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "rule.json"
+            for raw in ("1e999", str(10**400)):
+                with self.subTest(raw=raw):
+                    path.write_text(encoded.replace('"weight": 123', '"weight": ' + raw), encoding="utf-8")
+                    result = subprocess.run([sys.executable, str(script), str(path)], capture_output=True, text=True, check=False)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assert_issue(report["issues"], "$.scoring.params.fields[0].weight", "INVALID_VALUE")
 
     def test_cli_reports_valid_and_invalid_rules(self):
         script = Path(__file__).resolve().parent / "validate_rule.py"

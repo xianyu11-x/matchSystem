@@ -250,6 +250,7 @@ func TestSeedOrderRuntimeRoundLimitCapsHeldAtFiveHundred(t *testing.T) {
 		{Kind: SeedOrderOldest},
 		{Kind: SeedOrderInt64Priority, PriorityField: "priority"},
 		{Kind: SeedOrderRandom, RandomSeed: 23},
+		{Kind: SeedOrderLatestOldestWeighted, LatestWeight: 80, OldestWeight: 20},
 	}
 	for _, config := range configs {
 		t.Run(string(config.Kind), func(t *testing.T) {
@@ -286,6 +287,7 @@ func TestSeedOrderRuntimeLongChurnKeepsIndexSizeBounded(t *testing.T) {
 		{Kind: SeedOrderOldest},
 		{Kind: SeedOrderInt64Priority, PriorityField: "priority"},
 		{Kind: SeedOrderRandom, RandomSeed: 23},
+		{Kind: SeedOrderLatestOldestWeighted, LatestWeight: 80, OldestWeight: 20},
 	}
 	for _, config := range configs {
 		runtime, err := NewSeedOrderPolicy(config)
@@ -381,6 +383,13 @@ func seedRuntimeIndexSizes(runtime SeedOrderRuntime) (active, entries int) {
 		return len(policy.active), policy.entries.Len() + len(policy.held)
 	case *randomSeedOrderPolicy:
 		return len(policy.positions) + len(policy.heldPositions), len(policy.ticketIDs) + len(policy.held)
+	case *latestOldestWeightedSeedOrderPolicy:
+		active = len(policy.oldest.active)
+		entries = policy.oldest.entries.Len() + len(policy.oldest.held)
+		if policy.arrival.entries.Len() != active || len(policy.arrival.active) != active {
+			return -1, -1
+		}
+		return active, entries
 	default:
 		return 0, 0
 	}

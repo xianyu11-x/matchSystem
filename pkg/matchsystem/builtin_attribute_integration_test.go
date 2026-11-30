@@ -37,6 +37,7 @@ func TestBuiltinCreateTimeAcrossMatchingPipeline(t *testing.T) {
 	}{
 		{"oldest and created_at", `{"type":"oldest","params":{}}`, `{"type":"created_at","params":{"direction":"ascending"}}`},
 		{"priority and int64_field", `{"type":"int64_priority","params":{"field":"createTime","direction":"ascending"}}`, `{"type":"int64_field","params":{"field":"createTime","direction":"ascending"}}`},
+		{"oldest and int64_distance", `{"type":"oldest","params":{}}`, `{"type":"int64_distance","params":{"fields":[{"field":"createTime","weight":1}]}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			key := identity.LogicalNodeKey{Rule: identity.RuleKey{RuleID: 92}, PlacementID: 92}

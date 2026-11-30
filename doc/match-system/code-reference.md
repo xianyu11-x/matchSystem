@@ -19,8 +19,10 @@ Seed runtime、PhysicalNode 选择器和诊断指标。Evaluation 的 `CanJoinIn
 | `fact_types.go` | `FactType`、`FactSpec`、`FactScope`、`Facts`、`ObjectFactWriter`、`FactValidator`、`TickProvider`、`ObjectProvider`、`MatchProvider` | 指向 `fact`/`common` 的别名，以及按 Tick/Object/Match 作用域区分的强类型自描述 Provider 接口 |
 | `rule_config.go` | `CompileRuleJSON`、`CompiledRuleConfig`、`RuleConfigError` | 解析、编译并校验唯一 `match-rule/v1` RuleJSON |
 | `evaluation_runtime.go` | `CandidateScoreContext`、`CandidateScorer` | 候选评分的只读运行时上下文与回调 |
+| `candidate_scorer_builtin.go` | `NewCandidateScorer`、`decodeCandidateScorerParams` | 统一解码内置评分参数，按评分类型完成校验并构造评分回调。距离评分按数组项校验精确键名，并报告带下标的错误路径 |
 | `provider_descriptor.go` | `ProviderHandshakeError`、`ProviderHandshake*` 错误码 | Provider 启动自描述与 Contract 校验的结构化失败边界 |
 | `typed_heap.go` | `typedHeapOperations[T]`、`typedHeap*` | 仅以具体类型参数运行的泛型堆操作，供候选排序、Seed 顺序和 Ticket 等内部索引复用 |
+| `seed_order_weighted.go` | `latestOldestWeightedSeedOrderPolicy` | 按相对权重选择最新入池或等待最久的 Seed，跨轮记账并复用轮内去重 |
 | `produce_metrics.go` | `ProduceMatchMetrics`、`ProduceMatchWithMetrics` | 基准和诊断专用的聚合阶段耗时与计数 |
 
 评分上下文只有 `Seed`、`Candidate`、`Now`、Tick/seed/candidate Facts；它不暴露 Match

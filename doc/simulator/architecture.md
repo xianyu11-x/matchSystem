@@ -150,8 +150,8 @@ Prefilter 和 Evaluation 的内部结构分别复用 `logical-node-contract/v3`�
 规则库保存、导入和删除只修改库中的定义。已装载的规则内容可通过现有场景快照查询。
 跨服务迁移使用规则库的 JSON 导出与导入。 [匹配规则库表单](rule-forms.md)
 
-`scoring` 由内置类型目录驱动：`constant`、`created_at`、`int64_field`；`seedSelection`
-支持 `arrival`、`oldest`、`int64_priority`、`random`。运行时通过同一文件配置候选上限、
+`scoring` 由内置[评分类型目录](../match-system/parameters.md#scoring)驱动。`seedSelection`
+使用[内置种子策略目录](../match-system/parameters.md#seedselection)。运行时通过同一文件配置候选上限、
 最大组人数和两级 Seed 尝试上限。未知类型、未声明字段、非法参数和 RuleID 不匹配都会
 在规则编译阶段拒绝。
 

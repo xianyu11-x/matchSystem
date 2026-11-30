@@ -57,7 +57,8 @@ Fact scope 的生命周期如下：
 
 每条规则都能直接引用 `createTime`。在 Prefilter 或 `canJoin` 中使用
 `{"op":"int64_ref","source":"seed_attributes","name":"createTime"}`，`canJoin` 也可通过
-`candidate_attributes` 读取候选票据。`int64_priority` 和 `int64_field` 可将它作为字段。
+`candidate_attributes` 读取候选票据。`int64_priority`、`int64_field` 和 `int64_distance`
+可将它作为排序字段。
 
 需要对创建时间做 `lookup_range` 或 `lookup_nearest` 时，声明 `{"type":"int64_range","name":"createTime"}`。
 `attributes` 可以保持空数组。宿主只填写 `Ticket.CreatedAt`，核心按原始 `int64` 值读取，

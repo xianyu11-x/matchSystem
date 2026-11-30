@@ -6,6 +6,9 @@
 
 | 日期 | 提交 | 设计变化 | 当前影响 |
 | --- | --- | --- | --- |
+| 2026-11-30 | 未提交 | 以相对权重混合最新入池和等待最久的种子 | `latest_oldest_weighted` 按有效尝试跨轮累计权重，两种顺序共享队列和轮内去重。见[种子策略参数](../match-system/parameters.md#seedselection)和[功能验证](testing/functional-validation.md#加权种子策略)。 |
+| 2026-11-30 | 未提交 | 提议外部 Fact 算子与核心配置解析 | 核心解析 RuleJSON 的计划结构；宿主注入外部算子编译器，通过现有 Provider 接口提供 Fact。见[算子设计](adr/configurable-fact-operators.md)。 |
+| 2026-11-30 | 未提交 | 候选评分支持多属性加权距离 | `int64_distance` 在现有评分预算内优先保留距离种子更近的候选。Go、规则 Schema、Web 规则表单和离线校验器支持相同配置。距离评分复用内置评分的[通用参数解码](../match-system/code-reference.md#1-公共类型与-facade)，保留数组项的结构化诊断。见[评分参数](../match-system/parameters.md#int64_distance-多属性距离)、[ADR](adr/weighted-candidate-distance.md)和[功能验证](testing/functional-validation.md#多属性加权距离评分)。 |
 | 2026-11-24 | 本次提交 | 新增 Python Fact Provider 创建技能 | 可基于已有规则创建或适配内建 runner 使用的脚本，并指导场景绑定与验证；规则生成技能按需提示该入口，模拟器协议和运行时行为不变。验收：随附的 [member_count_provider.py](../../Skills/create-match-python-provider/assets/member_count_provider.py) 已通过模拟器 HTTP 绑定，`match` Descriptor 显示 `source: python`，FIFO 八票成一局且 `memberCount=8`。见[技能说明](../../Skills/create-match-python-provider/SKILL.md)和[Python Provider 接入](../simulator/python-provider.md)。 |
 | 2026-11-24 | 本次提交 | 匹配规则生成技能同步当前规则契约 | 识别内建 `createTime` 与 `lookup_nearest`，澄清八票示例、票数预算和可选回放条件；本地验证器支持最近值查询与保留名。见[技能说明](../../Skills/create-match-rule-json/SKILL.md)和[需求映射](../../Skills/create-match-rule-json/references/requirements-and-mapping.md)。 |
 | 2026-11-24 | `3225839` | 时间轴增加全域缩略图和时间范围选区 | 拖动两端手柄调整显示跨度，拖动选区或抓手平移；源时间线与回放结果独立操作。见[时间轴使用](../simulator/timeline-replay.md#阅读事件时间轴)和[功能验证](testing/functional-validation.md#时间轴范围选择与缩放)。 |

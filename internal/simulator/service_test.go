@@ -600,6 +600,12 @@ func TestCapabilitiesExposeClosedOperatorVocabulary(t *testing.T) {
 	if !contains(caps.ExpressionOps, "strings_intersects") || !contains(caps.BitmapOps, "lookup_range") || !contains(caps.BitmapOps, "lookup_nearest") {
 		t.Fatalf("flat operator names are incomplete: %#v %#v", caps.ExpressionOps, caps.BitmapOps)
 	}
+	if !contains(caps.CandidateScorers, "int64_distance") {
+		t.Fatalf("weighted distance scorer missing from capability catalog: %v", caps.CandidateScorers)
+	}
+	if !contains(caps.SeedSelections, "latest_oldest_weighted") {
+		t.Fatalf("weighted seed selection missing from capability catalog: %v", caps.SeedSelections)
+	}
 	var containsFields, rangeFields []string
 	var nearest OperatorCapability
 	for _, operator := range caps.ScalarOperators {

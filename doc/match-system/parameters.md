@@ -44,14 +44,39 @@ JSON 使用规范的十进制字符串保存 `ruleId`，可精确表示完整 `u
 | `constant` | `value`：必填有限数 | 所有候选返回同一分数 |
 | `created_at` | `direction`：必填；`weight`：可选 | 按 Ticket `CreatedAt` 评分 |
 | `int64_field` | `field`、`direction`：必填；`weight`、`missingScore`：可选 | 按已声明的 `int64` Attribute 评分 |
+| `int64_distance` | `fields`：至少一项，每项必填 `field`、`weight` | 加权合计候选与种子之间的绝对距离，合计越小越优先 |
 
-公共参数约束：
+`created_at` 和 `int64_field` 的方向和权重约束如下。
 
 - `direction` 只能是 `ascending` 或 `descending`；`ascending` 让较小原始值获得更高分，
   `descending` 让较大原始值获得更高分。
 - `weight` 默认为 `1`，必须是有限数且满足 `0 < weight <= MaxFloat64 / MaxInt64`。
 - `missingScore` 是最终分数空间中的值，不再乘方向或权重；省略时为最差有限分数。
 - `int64_field.field` 必须是 Contract 中已声明的 `int64` Attribute。
+
+### `int64_distance` 多属性距离
+
+```json
+{
+  "type": "int64_distance",
+  "params": {
+    "fields": [
+      {"field": "score", "weight": 1},
+      {"field": "level", "weight": 20}
+    ]
+  }
+}
+```
+
+最终评分为 `-Σ(weight × abs(candidate[field] - seed[field]))`。示例中相差 1 级与相差
+20 分产生相同的距离贡献。每个字段名必须唯一，并引用 Contract 中的 `int64` Attribute
+或内建 `createTime`。每个权重都必须是有限正数，所有字段按完整 `int64` 值域计算的
+最大加权距离总和必须小于 `MaxFloat64`。最终评分使用 `float64`，极大或非常接近的结果
+可能舍入为同分，同分按 DocID 升序处理。
+
+种子或候选缺少任意配置字段时，该候选获得最低有限分数，仍可参与成组。如果种子缺字段，
+这一轮对它的候选均以 DocID 决定评分顺序。该评分器对当前评分预算内的候选排序，候选范围
+和评分预算分别由 `prefilter` 和 [`runtime`](#runtime) 决定。
 
 ## `seedSelection`
 
@@ -61,9 +86,18 @@ JSON 使用规范的十进制字符串保存 `ruleId`，可精确表示完整 `u
 | `oldest` | 空对象 | 优先等待时间最长的 Ticket |
 | `int64_priority` | `field`、`direction` | 按已声明的 `int64` Attribute 排序 |
 | `random` | `randomSeed` | 使用固定 `int64` 种子，可确定性重放 |
+| `latest_oldest_weighted` | `latestWeight`、`oldestWeight` | 按相对权重混合最新入池和等待最久的 Ticket |
 
 `int64_priority.direction` 只能是 `ascending` 或 `descending`；字段必须存在且类型为
 `int64`。一个 MatchRound 内已返回的有效 Seed 不会重复，失败 Seed 到下一轮才重新可用。
+
+`latest_oldest_weighted` 的两个权重都必填，范围是 `0` 到 `2147483647`，至少一个为正。
+权重 `0` 关闭对应方向。例如 `{"latestWeight":80,"oldestWeight":20}` 与 `4:1` 等价。
+最新方向按实际进入 LogicalNode 的顺序从后向前取票。等待最久方向按 `CreatedAt` 升序，
+创建时间相同时先取较早入池的票。两端共享同一个票池和本轮 Seed 去重状态。
+
+平滑加权轮询按有效 Seed 尝试次数记账，累计跨匹配轮保留，权重累计相同时取最新方向。
+失败成局的尝试仍计入比例。节点重建时重新开始累计，候选评分与尝试预算见下节。
 
 ## `runtime`
 

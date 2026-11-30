@@ -75,7 +75,7 @@ description: 将自然语言的匹配需求转换为当前项目的 match-rule/v
 - 每个被引用的 Fact、Index 和业务属性都必须在 `contract` 中声明，并具有匹配的类型和作用域。内建 `int64` 属性 `createTime` 直接读取 `Ticket.CreatedAt`，无需也不得声明为 Attribute 或 Fact；需要索引时可声明同名 `int64_range` Index，也不得在 Ticket 属性 map 中填写该保留名。
 - Prefilter 操作数使用完整的 `expression-scalar/v3` 外层结构；Evaluation 包含完整的 Bool 根节点。
 - `prefilter` 仅限索引。`none` 表示空候选集，而不是“所有候选”；绝不要伪造宽泛的锚点。
-- `int64_field` 评分和 `int64_priority` 种子选择必须引用已声明的 `int64` 属性或内建 `createTime`。
+- `int64_field`、`int64_distance` 评分和 `int64_priority` 种子选择必须引用已声明的 `int64` 属性或内建 `createTime`。`int64_distance` 的字段不可重复，每项均需正有限权重；距离越小越优先，任一字段缺失时排在完整字段之后。详细边界见[候选评分](references/requirements-and-mapping.md#5-scoring候选评分)。
 - `attemptLimitPerProduceMatch` 不得超过 `attemptLimitPerMatchRound`。
 - Fact 声明不实现 Provider。在交接说明中记录外部 Provider 义务。
 
@@ -93,7 +93,7 @@ py -3 (Join-Path $skillRoot 'scripts/validate_rule.py') $rulePath
 
 若使用 checkout 中的 Skill，将 `$skillRoot` 指向该 checkout 的 `Skills/create-match-rule-json`。Linux/macOS 使用 `python3 "$skill_root/scripts/validate_rule.py" "$rule_path"`，变量分别指向实际加载的 Skill 目录和规则文件。
 
-该脚本仅使用 Python 标准库和本 Skill 中的格式规则；它不会导入项目包，也不需要 Go。它会检查 JSON 语法、必需字段/未知字段、schema 版本、基本类型/枚举、`lookup_nearest` 形状、`createTime` 声明保留名、表达式外层结构以及运行时数值关系。它有意不编译表达式、不解析每个声明引用，也不验证运行时/Provider 行为。直接修复机械性的格式错误。如果修复会改变语义、字段类型、边界、谓词、默认值或运行时行为，应改为询问用户。
+该脚本仅使用 Python 标准库和本 Skill 中的格式规则；它不会导入项目包，也不需要 Go。它会检查 JSON 语法、必需字段/未知字段、schema 版本、基本类型/枚举、`lookup_nearest` 形状、`createTime` 声明保留名、`int64_distance` 的字段引用与数值边界、表达式外层结构以及运行时数值关系。它有意不编译表达式、不解析其他所有声明引用，也不验证运行时/Provider 行为。直接修复机械性的格式错误。如果修复会改变语义、字段类型、边界、谓词、默认值或运行时行为，应改为询问用户。
 
 不要仅因为格式检查返回 `"valid": true` 就声称规则已准备好供主机使用。如果规则使用 Fact，应单独说明所需的 Provider 绑定；此验证器无法证明生产主机正确提供了这些绑定。
 

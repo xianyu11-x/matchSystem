@@ -39,6 +39,14 @@ const directions = [
   { value: 'ascending', label: '升序：较小值优先' },
   { value: 'descending', label: '降序：较大值优先' },
 ]
+const distanceEntry = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+const distanceFieldName = (value: unknown): string => {
+  const field = distanceEntry(value).field
+  return typeof field === 'string' ? field : ''
+}
 
 export function RuleSettingsEditor({
   document,
@@ -53,16 +61,30 @@ export function RuleSettingsEditor({
   const fields = effectiveAttributes(document.contract, builtinAttributes)
     .filter((field) => field.type === 'int64')
     .map((field) => ({ value: field.name, label: field.name }))
+  const distanceFields: unknown[] =
+    scoring.type === 'int64_distance' && Array.isArray(scoring.params?.fields)
+      ? scoring.params.fields
+      : []
+  const seedParams =
+    seedSelection.params &&
+    typeof seedSelection.params === 'object' &&
+    !Array.isArray(seedSelection.params)
+      ? (seedSelection.params as Record<string, unknown>)
+      : {}
   const setScoringParam = (key: string, value: string | number | undefined) => {
-    const params = { ...scoring.params } as Record<string, string | number>
+    const params = { ...scoring.params } as Record<string, unknown>
     if (value === undefined) delete params[key]
     else params[key] = value
     onChange('scoring', { ...scoring, params })
   }
+  const setDistanceFields = (next: unknown[]) => {
+    if (scoring.type === 'int64_distance')
+      onChange('scoring', { ...scoring, params: { ...scoring.params, fields: next } })
+  }
   const setSeedParam = (key: string, value: string | number) =>
     onChange('seedSelection', {
       ...seedSelection,
-      params: { ...seedSelection.params, [key]: value },
+      params: { ...seedParams, [key]: value },
     })
   return (
     <div className="rule-form-panel">
@@ -77,6 +99,10 @@ export function RuleSettingsEditor({
           options={[
             { value: 'arrival', label: '到达顺序 (arrival)' },
             { value: 'oldest', label: '最早创建 (oldest)' },
+            {
+              value: 'latest_oldest_weighted',
+              label: '最新入队与最早创建加权 (latest_oldest_weighted)',
+            },
             { value: 'int64_priority', label: '整数属性优先级 (int64_priority)' },
             { value: 'random', label: '随机顺序 (random)' },
           ]}
@@ -86,21 +112,56 @@ export function RuleSettingsEditor({
                 ? { type, params: { field: fields[0]?.value ?? '', direction: 'descending' } }
                 : type === 'random'
                   ? { type, params: { randomSeed: 1 } }
-                  : { type: type as 'arrival' | 'oldest', params: {} }
+                  : type === 'latest_oldest_weighted'
+                    ? { type, params: { latestWeight: 80, oldestWeight: 20 } }
+                    : { type: type as 'arrival' | 'oldest', params: {} }
             onChange('seedSelection', next)
           }}
         />
+        {seedSelection.type === 'latest_oldest_weighted' && (
+          <>
+            <p className="field-hint">
+              平滑加权轮询按相对权重选择最新入队或最早创建的票据；权重为 0
+              时禁用对应方向，两项至少一项大于 0。
+            </p>
+            <div className="rule-form-grid">
+              <NumberField
+                label="最新入队权重"
+                min={0}
+                max={2147483647}
+                value={
+                  typeof seedParams.latestWeight === 'number' ? seedParams.latestWeight : undefined
+                }
+                onChange={(value) => setSeedParam('latestWeight', value ?? NaN)}
+              />
+              <NumberField
+                label="最早创建权重"
+                min={0}
+                max={2147483647}
+                value={
+                  typeof seedParams.oldestWeight === 'number' ? seedParams.oldestWeight : undefined
+                }
+                onChange={(value) => setSeedParam('oldestWeight', value ?? NaN)}
+              />
+            </div>
+            {seedParams.latestWeight === 0 && seedParams.oldestWeight === 0 && (
+              <p className="form-error" role="alert">
+                两项权重不能同时为 0。
+              </p>
+            )}
+          </>
+        )}
         {seedSelection.type === 'int64_priority' && (
           <div className="rule-form-grid">
             <ChoiceField
               label="种子优先级属性"
-              value={seedSelection.params.field}
+              value={typeof seedParams.field === 'string' ? seedParams.field : ''}
               options={fields}
               onChange={(value) => setSeedParam('field', value)}
             />
             <ChoiceField
               label="种子排序方向"
-              value={seedSelection.params.direction}
+              value={typeof seedParams.direction === 'string' ? seedParams.direction : ''}
               options={directions}
               onChange={(value) => setSeedParam('direction', value)}
             />
@@ -109,7 +170,7 @@ export function RuleSettingsEditor({
         {seedSelection.type === 'random' && (
           <NumberField
             label="随机种子"
-            value={seedSelection.params.randomSeed}
+            value={typeof seedParams.randomSeed === 'number' ? seedParams.randomSeed : undefined}
             onChange={(value) => setSeedParam('randomSeed', value!)}
             help="相同随机种子与相同输入次序用于复现随机选择。"
           />
@@ -117,9 +178,7 @@ export function RuleSettingsEditor({
       </section>
       <section>
         <h3>常用：候选评分（CandidateScorer）</h3>
-        <p className="field-hint">
-          核心按最终分数从高到低选候选；排序方向控制原始值如何换算成分数。
-        </p>
+        <p className="field-hint">核心按最终分数从高到低选择候选。</p>
         <ChoiceField
           label="候选评分算法"
           value={scoring.type}
@@ -127,6 +186,7 @@ export function RuleSettingsEditor({
             { value: 'constant', label: '常量评分 (constant)' },
             { value: 'created_at', label: '创建时间评分 (created_at)' },
             { value: 'int64_field', label: '整数属性评分 (int64_field)' },
+            { value: 'int64_distance', label: '加权整数距离评分 (int64_distance)' },
           ]}
           onChange={(type) => {
             const next: CandidateScoringConfig =
@@ -134,10 +194,12 @@ export function RuleSettingsEditor({
                 ? { type, params: { value: 0 } }
                 : type === 'created_at'
                   ? { type, params: { direction: 'ascending' } }
-                  : {
-                      type: 'int64_field',
-                      params: { field: fields[0]?.value ?? '', direction: 'descending' },
-                    }
+                  : type === 'int64_distance'
+                    ? { type, params: { fields: [{ field: fields[0]?.value ?? '', weight: 1 }] } }
+                    : {
+                        type: 'int64_field',
+                        params: { field: fields[0]?.value ?? '', direction: 'descending' },
+                      }
             onChange('scoring', next)
           }}
         />
@@ -148,6 +210,97 @@ export function RuleSettingsEditor({
             value={scoring.params.value}
             onChange={(value) => setScoringParam('value', value)}
           />
+        ) : scoring.type === 'int64_distance' ? (
+          <fieldset className="rule-array">
+            <legend>距离属性与权重</legend>
+            <p className="field-hint">
+              分数为种子与候选各属性的绝对差值乘以权重后的负和，距离越近越优先；任一属性缺失时排在最后。
+            </p>
+            {distanceFields.map((item, index) => (
+              <div className="rule-array-row" key={index}>
+                <div className="rule-form-grid">
+                  <ChoiceField
+                    label={`距离属性 ${index + 1}`}
+                    value={distanceFieldName(item)}
+                    options={fields.filter(
+                      (field) =>
+                        field.value === distanceFieldName(item) ||
+                        !distanceFields.some(
+                          (entry, i) => i !== index && distanceFieldName(entry) === field.value,
+                        ),
+                    )}
+                    onChange={(field) =>
+                      setDistanceFields(
+                        distanceFields.map((entry, i) =>
+                          i === index ? { ...distanceEntry(entry), field } : entry,
+                        ),
+                      )
+                    }
+                  />
+                  <NumberField
+                    label={`距离权重 ${index + 1}`}
+                    integer={false}
+                    exclusiveMin={0}
+                    value={
+                      typeof distanceEntry(item).weight === 'number'
+                        ? (distanceEntry(item).weight as number)
+                        : undefined
+                    }
+                    onChange={(weight) =>
+                      setDistanceFields(
+                        distanceFields.map((entry, i) =>
+                          i === index ? { ...distanceEntry(entry), weight: weight ?? NaN } : entry,
+                        ),
+                      )
+                    }
+                    help="必须是大于 0 的有限数值。"
+                  />
+                </div>
+                {distanceFields.some(
+                  (entry, i) => i !== index && distanceFieldName(entry) === distanceFieldName(item),
+                ) && (
+                  <p className="form-error" role="alert">
+                    距离评分属性不能重复。
+                  </p>
+                )}
+                <div className="rule-array-actions">
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    aria-label={`删除距离属性 ${index + 1}`}
+                    onClick={() => setDistanceFields(distanceFields.filter((_, i) => i !== index))}
+                  >
+                    删除
+                  </button>
+                </div>
+              </div>
+            ))}
+            {distanceFields.length === 0 && (
+              <p className="form-error" role="alert">
+                至少需要一个距离属性。
+              </p>
+            )}
+            <button
+              type="button"
+              className="button button-ghost"
+              disabled={
+                !fields.some(
+                  (field) =>
+                    !distanceFields.some((item) => distanceFieldName(item) === field.value),
+                )
+              }
+              onClick={() => {
+                const next = fields.find(
+                  (field) =>
+                    !distanceFields.some((item) => distanceFieldName(item) === field.value),
+                )
+                if (next) setDistanceFields([...distanceFields, { field: next.value, weight: 1 }])
+              }}
+            >
+              + 添加距离属性
+            </button>
+            {fields.length === 0 && <p className="field-hint">请先声明 int64 属性。</p>}
+          </fieldset>
         ) : (
           <div className="rule-form-grid">
             {scoring.type === 'int64_field' && (

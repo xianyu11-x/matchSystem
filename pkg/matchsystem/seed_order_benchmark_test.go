@@ -18,6 +18,7 @@ func BenchmarkSeedOrderRuntimeNextRound100kLimit1(b *testing.B) {
 			PriorityDirection: SeedPriorityDescending,
 		}},
 		{name: "random", config: SeedOrderPolicyConfig{Kind: SeedOrderRandom, RandomSeed: 1}},
+		{name: "latest-oldest-weighted", config: SeedOrderPolicyConfig{Kind: SeedOrderLatestOldestWeighted, LatestWeight: 80, OldestWeight: 20}},
 	}
 	for _, test := range tests {
 		b.Run(test.name, func(b *testing.B) {

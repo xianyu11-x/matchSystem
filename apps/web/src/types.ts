@@ -139,10 +139,12 @@ export type CandidateScoringConfig =
         missingScore?: number
       }
     }
+  | { type: 'int64_distance'; params: { fields: Array<{ field: string; weight: number }> } }
 
 export type SeedSelectionConfig =
   | { type: 'arrival'; params: Record<string, never> }
   | { type: 'oldest'; params: Record<string, never> }
+  | { type: 'latest_oldest_weighted'; params: { latestWeight: number; oldestWeight: number } }
   | { type: 'int64_priority'; params: { field: string; direction: ScoreDirection } }
   | { type: 'random'; params: { randomSeed: number } }
 
