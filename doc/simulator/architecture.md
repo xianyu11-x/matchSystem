@@ -169,17 +169,17 @@ Contract 限制 Attribute、Fact、source、index 和端口类型。连接时检
 - object-scope Fact snapshot（由 simulator provider registry 提供）；
 - `RouteDecision/OwnerRef` 和等待/已匹配状态。
 
-tick-scope Facts 可由宿主通过动态 Fact Provider 提供；match-scope Facts 由服务端配置的
-reducer provider 产生完整 snapshot，匹配结果原样展示。Provider 实现不写入 RuleJSON，
+Fact 可以由宿主的 Provider 或 RuleJSON 的内置算子提供。同一作用域的结果按名称合并，
+Match 有效 Provider 产生完整快照，匹配结果原样展示。外部 Provider 实现不写入 RuleJSON，
 场景的 `rules[*].pythonProvider` 保存服务端 Python Worker 的实现绑定。Go Provider 在
 LogicalNode 加载阶段调用进程内 `Describe()`，Python Worker 在 JSON-lines 启动握手中返回
 `Descriptors`；两者的有效能力只保存在运行态。所有提交输入先按 Contract 校验；非法
 Attribute/Fact 名称或类型不会进入核心，Descriptor 额外能力也不会扩展业务响应允许的
 Contract。Python Worker 按 LogicalNode 独立持有，替换成功或模拟器关闭时关闭；错误不会
-静默回退。Fact 元数据接口报告有效 Descriptor 的 `source`（`go` 或 `python`）。
+静默回退。Fact 元数据接口区分 `go`、`python` 和同作用域组合的 `mixed` 来源。
 仓库提供与 Go 内建 Provider 对齐的 [Python 参考实现](../../examples/simulator/builtin_provider.py)：
 其固定能力目录不会从 Contract 生成；生产 runner 只在握手时传入 `ContractFacts`/`TickFacts`，
-并在 object 请求中传递已有 `ObjectFacts`，由脚本按 Contract 投影业务响应。
+并在 object 请求中传递已有 `ObjectFacts`，由脚本按外部 Fact 子集投影业务响应。
 
 ## 7. 大批量数据
 

@@ -1,9 +1,12 @@
 # Simulator Fact 数据来源
 
-模拟器中的 Fact 现在明确分成三层，三层不会互相推导；Provider 的实现绑定是场景配置，
-不属于 Fact 值层。所有 Provider 的能力描述都来自启动阶段的自描述，并进入同一套现有
-Contract 覆盖校验：Go Provider 在进程内调用 `Describe()`，Python Provider 通过 JSON-lines
-`handshake` 返回 `Descriptors`。
+规则的可选 [`factDerivation`](../match-system/reference/fact-derivation.md) 指定由核心算子
+产生的 Fact。外部 Go 或 Python Provider 可以提供同一作用域的其他 Fact；模拟器按外部
+部分校验 Worker 的响应，匹配和 Fact 元数据仍使用完整 Contract。
+
+模拟器分别保存规则契约、装载时能力和运行时值。Provider 的实现绑定在场景配置中。外部
+Provider 的能力描述来自启动阶段，Go Provider 调用 `Describe()`，Python Worker 通过
+JSON-lines `handshake` 返回 `Descriptors`。内置算子从编译后的计划确定输出名称。
 
 1. `rule.contract.facts`：规则侧 Contract，定义名称、类型、scope、上限和
    `description`。这是表达式和编辑器使用的文档元数据。

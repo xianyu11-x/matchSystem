@@ -1,14 +1,12 @@
 # Match Fact Provider
 
-`MatchFactProvider` 是 Match scope Fact 的唯一生成和更新边界。它不是 patch 接口：
-`Initialize` 与 `OnJoin` 每次都返回一份满足 Contract 的完整 Match Fact 快照。这里的“完整”
-指运行时快照包含 Contract 声明的所有 Match Fact，不是说 Provider Descriptor 不能声明额外
-Fact。
-Evaluation 只能读取快照；`seedEvaluator` 负责 clone 并在一次评估中传递快照，
-`LogicalNode` 不自行增删字段或重算已有 Match 成员。
+`MatchFactProvider` 是 Match scope Fact 的生成和更新边界。仅绑定外部 Provider 时，
+`Initialize` 与 `OnJoin` 返回 Contract 声明的全部 Match Fact。与[内置算子](fact-derivation.md)
+混用时，外部回调返回自己负责的全部字段，组装后的快照包含所有声明。
+Evaluation 读取已生成的快照。`seedEvaluator` 负责 clone 并在一次评估中传递快照。
 
 加载节点时，声明了 Match Fact 的 Provider 必须通过进程内 `Describe()` 返回
-`ProviderDescriptor`；Descriptor 必须覆盖 RuleJSON Contract 中的每个 Match Fact，并对这些
+`ProviderDescriptor`；Descriptor 必须覆盖该实现负责的 Match Fact，并对这些
 使用项的名称、类型、scope 和 `MaxValues` 严格匹配；Provider 也可以声明规则不使用的其他
 合法 Match Fact。完整的 Descriptor API 和错误处理见
 [Provider Descriptor](provider-descriptor.md)。
@@ -17,8 +15,8 @@ Tick、Object 和 Match Fact Provider 都是同一代码库内与规则配套的
 负责保证快照符合 Contract；生产运行时不重复执行 schema、类型、scope、完整性或
 `MaxValues` 校验。需要验证契约时，在对应 Provider 测试中显式使用 `fact.Validator`。
 Python JSON-lines Provider 位于模拟器适配边界，适配器会在把每次业务响应交给核心前按
-当前 Rule Contract 执行 `fact.Validator`；Provider Descriptor 的额外能力不会放宽这个校验，
-返回 Contract 未声明的 Fact 仍会失败并关闭 Worker。
+当前规则中由 Python 负责的 Fact 执行 `fact.Validator`。Provider Descriptor 的额外能力不会放宽
+这个校验，返回不属于该 Worker 的输出会失败并关闭 Worker。
 
 Tick Fact 如果需要读取节点自身状态，配置 `LogicalNodeSpec.FactProvider`：
 
@@ -88,8 +86,8 @@ seed Object Fact
        -> CanComplete
 ```
 
-Contract 声明至少一个 `scope: "match"` Fact 时，`LogicalNodeSpec` 必须提供一个非
-nil Provider；没有 Match scope Fact 时不调用 Provider。一次 seed 尝试只有在
+Contract 声明的外部 `scope: "match"` Fact 由 `LogicalNodeSpec.MatchFactProvider` 提供，
+`factDerivation` 内的名称由核心提供。一次 seed 尝试只有在
 `CanJoin` 返回 true 后才调用 `OnJoin`。已有成员不会再次参与 Provider 输入或表达式
 遍历；新的聚合值由 Provider 根据它收到的快照计算。
 
@@ -98,7 +96,7 @@ nil Provider；没有 Match scope Fact 时不调用 Provider。一次 seed 尝�
 Provider 返回值必须同时满足：
 
 - 每个键都在 Contract 声明中，且类型、scope、`MaxValues` 正确；
-- 所有 `scope: "match"` 声明都出现；多值 Fact 可以用空 slice 表示空集合，但不能
+- 外部 Provider 负责的所有 `scope: "match"` 声明都出现；多值 Fact 可以用空 slice 表示空集合，但不能
   省略键；
 - 不在另一个类型 map 重复出现，不包含其它 scope 的 Fact，不超过值上限。
 

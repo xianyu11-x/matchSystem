@@ -7,13 +7,14 @@
 
 ## 顶层结构
 
-所有顶层字段都必填，未知字段、重复键、`null`、尾随 JSON 和版本不匹配都会被拒绝。
+除 `factDerivation` 外，所有顶层字段都必填。未知字段、重复键、`null`、尾随 JSON 和版本不匹配都会被拒绝。
 
 | 字段 | 类型 | 作用 |
 | --- | --- | --- |
 | `schemaVersion` | string | 固定为 `match-rule/v1` |
 | `ruleKey` | object | 规则的稳定身份 |
 | `contract` | object | Attribute、Fact、Index 与限制的唯一声明 |
+| `factDerivation` | object，可选 | 使用内置算子计算选定的 Fact，详见[配置型 Fact 算子](reference/fact-derivation.md) |
 | `prefilter` | object | `prefilter/v3` Bitmap 候选过滤计划 |
 | `evaluation` | object | `evaluation/v3` 的 `canJoin`、`canComplete` 谓词 |
 | `scoring` | object | 候选评分算法及参数 |

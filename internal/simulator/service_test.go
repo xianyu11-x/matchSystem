@@ -236,7 +236,7 @@ func TestRuntimeLogicalNodeSpecTreatsTypedNilMatchFactProviderAsAbsent(t *testin
 	schema := contract.Contract{Facts: []fact.Spec{
 		{Name: "match-count", Type: fact.TypeInt64, Scope: fact.ScopeMatch},
 	}}
-	spec := runtimeLogicalNodeSpec(rule, schema, NewObservationRegistry(), identity.OwnerRef{}, nil)
+	spec := runtimeLogicalNodeSpec(rule, schema, schema.FactSpecs(), NewObservationRegistry(), identity.OwnerRef{}, nil)
 	if spec.MatchFactProvider == nil {
 		t.Fatal("typed-nil MatchFactProvider did not receive the simulator default provider")
 	}

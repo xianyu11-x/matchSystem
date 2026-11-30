@@ -42,6 +42,9 @@ export function portableRuleDocument(document: RuleDocument): PortableRuleDocume
     contract: structuredClone(document.contract),
     prefilter: structuredClone(document.prefilter),
     evaluation: structuredClone(document.evaluation),
+    ...(document.factDerivation !== undefined
+      ? { factDerivation: structuredClone(document.factDerivation) }
+      : {}),
     scoring: structuredClone(document.scoring),
     seedSelection: structuredClone(document.seedSelection),
     runtime: structuredClone(document.runtime),
@@ -72,6 +75,7 @@ export function importRuleDocument(value: unknown, current: RuleDocument): RuleD
     contract: structuredClone(value.contract) as RuleDocument['contract'],
     prefilter: structuredClone(value.prefilter) as RuleDocument['prefilter'],
     evaluation: structuredClone(value.evaluation) as RuleDocument['evaluation'],
+    factDerivation: structuredClone(value.factDerivation) as RuleDocument['factDerivation'],
     scoring: structuredClone(value.scoring) as RuleDocument['scoring'],
     seedSelection: structuredClone(value.seedSelection) as RuleDocument['seedSelection'],
     runtime: structuredClone(value.runtime) as RuleDocument['runtime'],

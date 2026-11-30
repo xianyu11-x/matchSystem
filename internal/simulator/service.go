@@ -97,9 +97,15 @@ type describedProvider interface {
 	Describe() (matchsystem.ProviderDescriptor, error)
 }
 
-func providerDescriptorSource(descriptor *matchsystem.ProviderDescriptor, provider describedProvider, python bool) string {
+func providerDescriptorSource(descriptor *matchsystem.ProviderDescriptor, provider describedProvider, python, derived, external bool) string {
 	if descriptor == nil {
 		return ""
+	}
+	if derived {
+		if external {
+			return "mixed"
+		}
+		return "go"
 	}
 	if python && providerValuePresent(provider) {
 		return "python"
@@ -284,10 +290,15 @@ func loadRuntimeRuleWith(ctx context.Context, runtime *simulatorRuntime, rule Ru
 		return fmt.Errorf("compile Fact validator for %s: %w", rule.LogicalNode, err)
 	}
 	runtime.validators[ownerIndex(owner)] = validator
+	externalSpecs := compiled.ExternalFactSpecs()
+	externalValidator, err := fact.NewValidator(externalSpecs)
+	if err != nil {
+		return fmt.Errorf("compile external Fact validator for %s: %w", rule.LogicalNode, err)
+	}
 	runtimeRule := rule
 	if rule.PythonProvider != nil {
-		startup := newPythonProviderStartupInput(schema.FactSpecs(), rule.TickFacts.values())
-		worker, startErr := startPythonProvider(*rule.PythonProvider, schema.FactSpecs(), startup)
+		startup := newPythonProviderStartupInput(externalSpecs, rule.TickFacts.values())
+		worker, startErr := startPythonProvider(*rule.PythonProvider, externalSpecs, startup)
 		if startErr != nil {
 			var providerErr *PythonProviderError
 			if !errors.As(startErr, &providerErr) {
@@ -298,16 +309,17 @@ func loadRuntimeRuleWith(ctx context.Context, runtime *simulatorRuntime, rule Ru
 		runtime.providers[logicalIndex(rule.LogicalNode)] = worker
 		runtimeRule.FactProvider, runtimeRule.ObjectFactProvider, runtimeRule.MatchFactProvider = pythonProviderCallbacks(worker, runtime.registry, owner)
 	}
-	spec := runtimeLogicalNodeSpec(runtimeRule, schema, runtime.registry, owner, validator)
+	spec := runtimeLogicalNodeSpec(runtimeRule, schema, externalSpecs, runtime.registry, owner, externalValidator)
 	descriptors, err := load(spec)
 	if err != nil {
 		return err
 	}
 	runtime.providerDescriptors[logicalIndex(rule.LogicalNode)] = descriptors.Clone()
+	derived := derivedFactNames(schema.FactSpecs(), externalSpecs)
 	runtime.providerDescriptorSources[logicalIndex(rule.LogicalNode)] = providerDescriptorSourceSet{
-		Tick:   providerDescriptorSource(descriptors.Tick, runtimeRule.FactProvider, rule.PythonProvider != nil),
-		Object: providerDescriptorSource(descriptors.Object, runtimeRule.ObjectFactProvider, rule.PythonProvider != nil),
-		Match:  providerDescriptorSource(descriptors.Match, runtimeRule.MatchFactProvider, rule.PythonProvider != nil),
+		Tick:   providerDescriptorSource(descriptors.Tick, runtimeRule.FactProvider, rule.PythonProvider != nil, len(derived[fact.ScopeTick]) > 0, len(factsForScope(externalSpecs, fact.ScopeTick)) > 0),
+		Object: providerDescriptorSource(descriptors.Object, runtimeRule.ObjectFactProvider, rule.PythonProvider != nil, len(derived[fact.ScopeObject]) > 0, len(factsForScope(externalSpecs, fact.ScopeObject)) > 0),
+		Match:  providerDescriptorSource(descriptors.Match, runtimeRule.MatchFactProvider, rule.PythonProvider != nil, len(derived[fact.ScopeMatch]) > 0, len(factsForScope(externalSpecs, fact.ScopeMatch)) > 0),
 	}
 	return nil
 }
@@ -343,15 +355,16 @@ func selectorForPhysical(id identity.PhysicalNodeID, kind SelectorKind, rules []
 	}
 }
 
-func runtimeLogicalNodeSpec(rule RuleSpec, schema contract.Contract, registry *ObservationRegistry, owner identity.OwnerRef, validator *fact.Validator) matchsystem.LogicalNodeSpec {
-	tickSpecs := factsForScope(schema.Facts, fact.ScopeTick)
-	objectSpecs := factsForScope(schema.Facts, fact.ScopeObject)
-	matchSpecs := factsForScope(schema.Facts, fact.ScopeMatch)
+func runtimeLogicalNodeSpec(rule RuleSpec, schema contract.Contract, externalSpecs []fact.Spec, registry *ObservationRegistry, owner identity.OwnerRef, validator *fact.Validator) matchsystem.LogicalNodeSpec {
+	tickSpecs := factsForScope(externalSpecs, fact.ScopeTick)
+	objectSpecs := factsForScope(externalSpecs, fact.ScopeObject)
+	matchSpecs := factsForScope(externalSpecs, fact.ScopeMatch)
+	derived := derivedFactNames(schema.FactSpecs(), externalSpecs)
 	var tickProvider matchsystem.TickProvider
 	if providerValuePresent(rule.FactProvider) {
 		tickProvider = validatingTickProvider(rule.FactProvider, validator)
-	} else {
-		tickProvider = validatingTickProvider(simulatorTickFactProvider(rule.TickFacts, tickSpecs), validator)
+	} else if len(tickSpecs) > 0 || len(derived[fact.ScopeTick]) == 0 {
+		tickProvider = describedTickProvider{provider: simulatorTickFactProvider(rule.TickFacts, tickSpecs), validator: validator, excluded: derived[fact.ScopeTick]}
 	}
 
 	var objectProvider matchsystem.ObjectProvider
@@ -360,7 +373,7 @@ func runtimeLogicalNodeSpec(rule RuleSpec, schema contract.Contract, registry *O
 	}
 	if !providerValuePresent(objectProvider) {
 		if len(objectSpecs) > 0 {
-			objectProvider = validatingObjectProvider(simulatorObjectFactProvider(registry, owner, objectSpecs), validator)
+			objectProvider = describedObjectProvider{provider: simulatorObjectFactProvider(registry, owner, objectSpecs), validator: validator, excluded: derived[fact.ScopeObject]}
 		}
 	}
 
@@ -369,11 +382,15 @@ func runtimeLogicalNodeSpec(rule RuleSpec, schema contract.Contract, registry *O
 		matchProvider = rule.MatchFactProvider
 	}
 	if matchProvider == nil && len(matchSpecs) > 0 {
-		matchProvider = defaultMatchFactProvider{specs: matchSpecs}
+		matchProvider = defaultMatchFactProvider{specs: matchSpecs, mixed: len(derived[fact.ScopeMatch]) > 0}
 	}
 	var describedMatchProvider matchsystem.MatchProvider
 	if matchProvider != nil {
-		describedMatchProvider = validatingMatchFactProvider{provider: matchProvider, validator: validator}
+		var excluded map[string]bool
+		if _, isDefault := matchProvider.(defaultMatchFactProvider); isDefault {
+			excluded = derived[fact.ScopeMatch]
+		}
+		describedMatchProvider = validatingMatchFactProvider{provider: matchProvider, validator: validator, excluded: excluded}
 	}
 
 	return matchsystem.LogicalNodeSpec{
@@ -384,6 +401,39 @@ func runtimeLogicalNodeSpec(rule RuleSpec, schema contract.Contract, registry *O
 		MatchFactProvider:     describedMatchProvider,
 		MatchFactSnapshotMode: matchsystem.MatchFactSnapshotModeDeepCopy,
 	}
+}
+
+// derivedFactNames 按作用域记录完整契约中由规则生成、而非外部 Provider 提供的名称。
+func derivedFactNames(full, external []fact.Spec) map[fact.Scope]map[string]bool {
+	externalNames := make(map[string]bool, len(external))
+	for _, spec := range external {
+		externalNames[spec.Name] = true
+	}
+	result := make(map[fact.Scope]map[string]bool)
+	for _, spec := range full {
+		if !externalNames[spec.Name] {
+			if result[spec.Scope] == nil {
+				result[spec.Scope] = make(map[string]bool)
+			}
+			result[spec.Scope][spec.Name] = true
+		}
+	}
+	return result
+}
+
+// 仅模拟器默认实现过滤重叠声明；宿主显式声明冲突时交由核心拒绝。
+func excludeDerivedFromDescriptor(descriptor matchsystem.ProviderDescriptor, excluded map[string]bool) matchsystem.ProviderDescriptor {
+	if len(excluded) == 0 {
+		return descriptor
+	}
+	facts := make([]matchsystem.FactSpec, 0, len(descriptor.Facts))
+	for _, spec := range descriptor.Facts {
+		if !excluded[spec.Name] {
+			facts = append(facts, spec)
+		}
+	}
+	descriptor.Facts = facts
+	return descriptor
 }
 
 // pythonProviderHandshakeError keeps failures that happen after a worker has
@@ -448,6 +498,7 @@ func validatingTickProvider(provider matchsystem.TickProvider, validator *fact.V
 type describedTickProvider struct {
 	provider  matchsystem.TickProvider
 	validator *fact.Validator
+	excluded  map[string]bool
 }
 
 func (p describedTickProvider) Provide(ctx context.Context, input matchsystem.TickFactInput) (matchsystem.Facts, error) {
@@ -464,7 +515,8 @@ func (p describedTickProvider) Provide(ctx context.Context, input matchsystem.Ti
 }
 
 func (p describedTickProvider) Describe() (matchsystem.ProviderDescriptor, error) {
-	return p.provider.Describe()
+	descriptor, err := p.provider.Describe()
+	return excludeDerivedFromDescriptor(descriptor, p.excluded), err
 }
 
 func validatingObjectProvider(provider matchsystem.ObjectProvider, validator *fact.Validator) matchsystem.ObjectProvider {
@@ -477,6 +529,7 @@ func validatingObjectProvider(provider matchsystem.ObjectProvider, validator *fa
 type describedObjectProvider struct {
 	provider  matchsystem.ObjectProvider
 	validator *fact.Validator
+	excluded  map[string]bool
 }
 
 func (p describedObjectProvider) Provide(object *common.Ticket, now int64, tick matchsystem.Facts, out matchsystem.ObjectFactWriter) error {
@@ -492,16 +545,19 @@ func (p describedObjectProvider) Provide(object *common.Ticket, now int64, tick 
 }
 
 func (p describedObjectProvider) Describe() (matchsystem.ProviderDescriptor, error) {
-	return p.provider.Describe()
+	descriptor, err := p.provider.Describe()
+	return excludeDerivedFromDescriptor(descriptor, p.excluded), err
 }
 
 type validatingMatchFactProvider struct {
 	provider  matchsystem.MatchProvider
 	validator *fact.Validator
+	excluded  map[string]bool
 }
 
 func (p validatingMatchFactProvider) Describe() (matchsystem.ProviderDescriptor, error) {
-	return p.provider.Describe()
+	descriptor, err := p.provider.Describe()
+	return excludeDerivedFromDescriptor(descriptor, p.excluded), err
 }
 
 func (p validatingMatchFactProvider) Initialize(ctx context.Context, input matchsystem.InitializeInput) (matchsystem.Facts, error) {
@@ -529,7 +585,10 @@ func (p validatingMatchFactProvider) validate(values matchsystem.Facts) (matchsy
 	return fact.Clone(values), nil
 }
 
-type defaultMatchFactProvider struct{ specs []fact.Spec }
+type defaultMatchFactProvider struct {
+	specs []fact.Spec
+	mixed bool
+}
 
 func (defaultMatchFactProvider) Describe() (matchsystem.ProviderDescriptor, error) {
 	return matchsystem.ProviderDescriptor{
@@ -546,7 +605,29 @@ func (p defaultMatchFactProvider) Initialize(context.Context, matchsystem.Initia
 }
 
 func (p defaultMatchFactProvider) OnJoin(_ context.Context, input matchsystem.JoinInput) (matchsystem.Facts, error) {
-	values := fact.Clone(input.MatchFactsBefore)
+	var values matchsystem.Facts
+	if !p.mixed {
+		values = fact.Clone(input.MatchFactsBefore)
+	} else {
+		// 输入包含完整快照，混合实现只复制自己负责的外部名称。
+		values = matchsystem.Facts{StringLists: map[string][]string{}, Uint64Lists: map[string][]uint64{}, Int64Values: map[string]int64{}}
+		for _, spec := range p.specs {
+			switch spec.Type {
+			case fact.TypeStrings:
+				if value, ok := input.MatchFactsBefore.StringLists[spec.Name]; ok {
+					values.StringLists[spec.Name] = append(make([]string, 0, len(value)), value...)
+				}
+			case fact.TypeUint64s:
+				if value, ok := input.MatchFactsBefore.Uint64Lists[spec.Name]; ok {
+					values.Uint64Lists[spec.Name] = append(make([]uint64, 0, len(value)), value...)
+				}
+			case fact.TypeInt64:
+				if value, ok := input.MatchFactsBefore.Int64Values[spec.Name]; ok {
+					values.Int64Values[spec.Name] = value
+				}
+			}
+		}
+	}
 	if values.StringLists == nil {
 		values.StringLists = make(map[string][]string)
 	}

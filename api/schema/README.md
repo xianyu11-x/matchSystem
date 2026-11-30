@@ -20,6 +20,9 @@
 Seed Selection 和运行时参数。Contract、Prefilter 和 Evaluation 的内部结构继续复用
 对应的 v3 schema。
 
+可选 `factDerivation` 段描述内置 Fact 算子的配置。运算符参数的 JSON 形状由 Schema
+校验，作用域、来源类型、输出归属和集合容量由 Go 编译器与节点装载校验。
+
 Seed Selection 的 `latest_oldest_weighted` 同时要求 `latestWeight` 和 `oldestWeight`：
 二者为 0 至 2147483647 的整数，且不能同时为 0。权重是相对值，0 表示禁用相应方向；
 最新方向按入队顺序，最早方向按创建时间。
@@ -73,9 +76,9 @@ Python Provider 的 JSON-lines 协议版本仍为 `1`。通用 `StartPythonProvi
 每个 Descriptor 使用 `id`、`version`、`facts`，Fact 使用 `name`、`type`、`scope`、可选
 `maxValues`/`description`。需要由 Provider 提供的每个 Contract scope 必须在握手描述中出现；
 Ready-only 响应不能借助场景声明补齐能力。业务响应仍使用 PascalCase 的 `Facts` 值映射，且由
-Rule Contract 独立校验；Descriptor 额外声明的合法能力不会扩展 Contract 可返回的字段。
+Rule Contract 中分配给外部 Provider 的部分独立校验。Descriptor 额外声明的合法能力不会扩展可返回的字段。
 `Descriptors` 的 `tick`、`object`、`match` 键按脚本能力可选，但至少应声明一个范围；缺少
 `describe()`、返回 `null`、空对象或非法 Descriptor 时握手失败，不会退回场景字段。
 Go Provider 也在加载阶段通过进程内 `Describe()` 返回自身 `ProviderDescriptor`；核心只使用
 自描述结果校验 Contract，不会从 Contract 反向合成 Provider 能力。`GET /api/v1/logical-nodes/facts` 的运行态
-`providerDescriptors.*.source` 使用 `go` 或 `python` 标识实现来源；该元数据同样不会回写场景。
+`providerDescriptors.*.source` 使用 `go`、`python` 或 `mixed` 标识实现来源。该元数据不会回写场景。

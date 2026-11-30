@@ -219,8 +219,7 @@ type FactProviderDescriptor struct {
 	ID      string     `json:"id"`
 	Version string     `json:"version"`
 	Facts   []FactSpec `json:"facts"`
-	// Source identifies the implementation language that supplied the loaded
-	// runtime descriptor: "go" or "python".
+	// Source 标识描述来源：go、python，或原生派生与外部 Provider 组合的 mixed。
 	Source string `json:"source,omitempty"`
 }
 

@@ -625,7 +625,12 @@ function normalizeVariadicValue(value: unknown): unknown {
 
 function normalizeVariadicDocument(document: RuleDocument): RuleDocument {
   const result = structuredClone(document)
-  return normalizeVariadicValue(result) as RuleDocument
+  // 派生算子与表达式可能同名，但不是表达式 AST，不应补充 children/items。
+  const derivation = result.factDerivation
+  delete result.factDerivation
+  const normalized = normalizeVariadicValue(result) as RuleDocument
+  if (derivation !== undefined) normalized.factDerivation = derivation
+  return normalized
 }
 
 function variadicKey(op: string): 'children' | 'items' {

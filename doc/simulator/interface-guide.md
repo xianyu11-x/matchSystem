@@ -98,8 +98,10 @@ Match 历史继续可用。运行中的持续流量可以在清空后继续注�
 ## 场景部署与 Python Provider
 
 编辑物理节点时，在目标逻辑部署中配置 Tick Facts 和 Python Provider。`describe()` 在装载时
-返回实际能力，Fact 元数据接口中的 `providerDescriptors.*.source` 使用 `python` 或 `go`
-标识来源。规则库只编辑 Contract 中的 Fact 声明。完整协议见[Python Provider 接入](python-provider.md)。
+返回实际能力，Fact 元数据接口用 `python`、`go` 或 `mixed` 标识来源。规则库可导入包含
+`factDerivation` 的规则 JSON。在物理节点管理中展开“运行时 Provider 来源”可按作用域查看
+内置算子与外部 Provider 的混合结果。配置与绑定见[配置型 Fact 算子](../match-system/reference/fact-derivation.md)
+和[Python Provider 接入](python-provider.md)。
 
 ## 持续流量固定时钟
 

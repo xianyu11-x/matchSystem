@@ -1,6 +1,6 @@
 # `matchsystem` 包级文档矩阵
 
-这里的文档以当前工作树源码为准，按包提供三件套。`pkg/matchsystem` 及下表六个子包
+这里的文档以当前工作树源码为准，按包提供三件套。`pkg/matchsystem` 及下表子包
 均可从模块 `github.com/xianyu11-x/matchSystem` 导入其导出 API；`pkg/client`、`pkg/common`
 和 `pkg/identity` 的职责与导入方式见 [Go 接入指南](go-consumer.md)。
 
@@ -13,6 +13,7 @@
 | `pkg/matchsystem/evaluation` | [architecture](evaluation/architecture.md) | [code-reference](evaluation/code-reference.md) | [usage-guide](evaluation/usage-guide.md) |
 | `pkg/matchsystem/expression` | [architecture](expression/architecture.md) | [code-reference](expression/code-reference.md) | [usage-guide](expression/usage-guide.md) |
 | `pkg/matchsystem/fact` | [architecture](fact/architecture.md) | [code-reference](fact/code-reference.md) | [usage-guide](fact/usage-guide.md) |
+| `pkg/matchsystem/factderivation` | [算子与外部 Provider](reference/fact-derivation.md#外部-provider-的接入) | [代码入口](reference/fact-derivation.md#代码入口) | [配置示例](reference/fact-derivation.md#配置示例) |
 | `pkg/matchsystem/jsonstrict` | [architecture](jsonstrict/architecture.md) | [code-reference](jsonstrict/code-reference.md) | [usage-guide](jsonstrict/usage-guide.md) |
 | `pkg/matchsystem/prefilter` | [architecture](prefilter/architecture.md) | [code-reference](prefilter/code-reference.md) | [usage-guide](prefilter/usage-guide.md) |
 

@@ -21,9 +21,9 @@ Python 文件路径。
 握手仍允许 2 秒，后续业务调用上限为 75 ms。
 Provider 能力描述只来自启动握手。内建 runner 调用脚本必需的 `describe()`，并把实际能力
 范围的 `Descriptors` 放入握手响应；场景不保存任何 Provider Descriptor。
-`Descriptors` 的 `tick`、`object`、`match` 键按脚本实际能力可选，但规则 Contract 使用的每个
-scope 都必须在握手描述中出现。未使用的范围可以继续作为能力目录公开，不会因此扩大业务
-Contract。
+`Descriptors` 的 `tick`、`object`、`match` 键按脚本实际能力可选。规则需要由 Python 提供的
+Fact 必须在对应作用域的描述中出现。启用[内置算子](../match-system/reference/fact-derivation.md)时，
+外部 Provider 负责其余字段。同名归属在装载时报错。
 
 ## Go 内建 Provider 的 Python 参考实现
 
@@ -68,10 +68,10 @@ Contract 覆盖关系。两层都成功后才发布 runtime；任何一层失败
 其运行态来源在 Facts 查询中标记为 `source: "go"`。
 
 不再区分脚本来源模式，也不需要在场景或表单中手填 Descriptor。`rule.contract.facts`
-仍是匹配规则的唯一 Fact Contract；脚本 Descriptor 必须覆盖 Contract 中对应 scope 的
-每个 Fact，且名称、类型、scope、`maxValues` 一致。Descriptor 可以声明额外的合法 Fact，
+仍是匹配规则的唯一 Fact Contract。脚本 Descriptor 必须覆盖对应作用域里由它负责的每个
+Fact，且名称、类型、scope、`maxValues` 一致。Descriptor 可以声明额外的合法 Fact，
 但额外声明不会写入 Contract，也不会允许业务响应返回 Contract 未声明的 Fact。
-场景绑定的生产 runner 在握手 `Input` 中一次传入 `ContractFacts`（含 `Name`、`Type`、`Scope`、
+场景绑定的生产 runner 在握手 `Input` 中一次传入外部部分的 `ContractFacts`（含 `Name`、`Type`、`Scope`、
 `MaxValues`）和复制后的 `TickFacts`；这只是让固定目录脚本按当前规则投影响应，不是从 Contract
 生成 Descriptor。后续 `object` 业务输入还包含由 ObservationRegistry 提供的原始 `ObjectFacts`，
 参考实现只复制其中已声明的 `preferredRoles`/`latencyMs`。业务 `Facts` 每次仍由现有 Contract

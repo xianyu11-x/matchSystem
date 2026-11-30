@@ -70,9 +70,8 @@ type LogicalNode struct {
 	seedRound               seedRound
 	factGeneration          uint64
 	candidateRankingScratch candidateHeap
-	// providerDescriptors are captured from the Provider implementations during
-	// the load handshake. Hosts can query this snapshot without calling
-	// Describe a second time outside the owner goroutine.
+	// providerDescriptors 保存握手后的有效能力描述，包括原生与外部组合。
+	// 宿主读取快照时不再重复调用外部 Provider 的 Describe。
 	providerDescriptors ProviderDescriptorSet
 	logger              *slog.Logger
 	timeline            *timelineState
@@ -85,12 +84,12 @@ type LogicalNodeSpec struct {
 	// sole production source of Contract, Prefilter, Evaluation, candidate
 	// scoring, Seed selection, and runtime matching limits.
 	RuleJSON []byte
-	// FactProvider is the self-describing Tick Provider port.
+	// FactProvider 提供本规则交由外部计算的 Tick Fact，并负责描述其能力。
 	FactProvider TickProvider
-	// ObjectFactProvider is the self-describing Object Provider port.
+	// ObjectFactProvider 提供本规则交由外部计算的 Object Fact，并负责描述其能力。
 	ObjectFactProvider ObjectProvider
-	// MatchFactProvider is the sole writer of Match-scoped Facts and the
-	// self-describing Match Provider port.
+	// MatchFactProvider 提供本规则交由外部计算的 Match Fact。若规则同时配置
+	// 原生派生，节点会组合两者，作为 Match Fact 的唯一有效写入入口。
 	MatchFactProvider MatchProvider
 	// MatchFactSnapshotMode defaults to None. DeepCopy is intended for
 	// inspection/adapter paths that need detached Fact snapshots on Match.
@@ -141,14 +140,57 @@ func newLogicalNode(spec LogicalNodeSpec, physicalID identity.PhysicalNodeID) (*
 	if err != nil {
 		return nil, fmt.Errorf("provider handshake for LogicalNode %s: %w", spec.Key, err)
 	}
-	if err := validateProviderHandshake("tick", fact.ScopeTick, factSpecsForScope(schema.Facts, fact.ScopeTick), tickPresent, tickDescriptor); err != nil {
+	externalSpecs := compiled.ExternalFactSpecs()
+	derivedSpecs := compiled.factDerivation.FactSpecs()
+	tickExternal := factSpecsForScope(externalSpecs, fact.ScopeTick)
+	objectExternal := factSpecsForScope(externalSpecs, fact.ScopeObject)
+	matchExternal := factSpecsForScope(externalSpecs, fact.ScopeMatch)
+	tickDerived := factSpecsForScope(derivedSpecs, fact.ScopeTick)
+	objectDerived := factSpecsForScope(derivedSpecs, fact.ScopeObject)
+	matchDerived := factSpecsForScope(derivedSpecs, fact.ScopeMatch)
+	for _, item := range []struct {
+		name       string
+		scope      fact.Scope
+		derived    []fact.Spec
+		descriptor *ProviderDescriptor
+	}{
+		{"tick", fact.ScopeTick, tickDerived, tickDescriptor},
+		{"object", fact.ScopeObject, objectDerived, objectDescriptor},
+		{"match", fact.ScopeMatch, matchDerived, matchDescriptor},
+	} {
+		if err := rejectDerivedDescriptorClaims(item.name, item.scope, item.derived, item.descriptor); err != nil {
+			return nil, fmt.Errorf("provider handshake for LogicalNode %s: %w", spec.Key, err)
+		}
+	}
+	if err := validateProviderHandshake("tick", fact.ScopeTick, tickExternal, tickPresent, tickDescriptor); err != nil {
 		return nil, fmt.Errorf("provider handshake for LogicalNode %s: %w", spec.Key, err)
 	}
-	if err := validateProviderHandshake("object", fact.ScopeObject, factSpecsForScope(schema.Facts, fact.ScopeObject), objectPresent, objectDescriptor); err != nil {
+	if err := validateProviderHandshake("object", fact.ScopeObject, objectExternal, objectPresent, objectDescriptor); err != nil {
 		return nil, fmt.Errorf("provider handshake for LogicalNode %s: %w", spec.Key, err)
 	}
-	if err := validateProviderHandshake("match", fact.ScopeMatch, factSpecsForScope(schema.Facts, fact.ScopeMatch), matchPresent, matchDescriptor); err != nil {
+	if err := validateProviderHandshake("match", fact.ScopeMatch, matchExternal, matchPresent, matchDescriptor); err != nil {
 		return nil, fmt.Errorf("provider handshake for LogicalNode %s: %w", spec.Key, err)
+	}
+	if len(tickDerived) != 0 {
+		tickProvider, err = composeTickFactProvider(compiled.factDerivation, tickExternal, tickProvider)
+		if err != nil {
+			return nil, fmt.Errorf("compose Tick Facts for LogicalNode %s: %w", spec.Key, err)
+		}
+		tickDescriptor = derivationDescriptor(fact.ScopeTick, tickDerived, tickExternal, tickDescriptor)
+	}
+	if len(objectDerived) != 0 {
+		objectProvider, err = composeObjectFactProvider(compiled.factDerivation, objectDerived, objectExternal, objectProvider)
+		if err != nil {
+			return nil, fmt.Errorf("compose Object Facts for LogicalNode %s: %w", spec.Key, err)
+		}
+		objectDescriptor = derivationDescriptor(fact.ScopeObject, objectDerived, objectExternal, objectDescriptor)
+	}
+	if len(matchDerived) != 0 {
+		matchProvider, err = composeMatchFactProvider(compiled.factDerivation, matchExternal, matchProvider)
+		if err != nil {
+			return nil, fmt.Errorf("compose Match Facts for LogicalNode %s: %w", spec.Key, err)
+		}
+		matchDescriptor = derivationDescriptor(fact.ScopeMatch, matchDerived, matchExternal, matchDescriptor)
 	}
 	objectLayout, err := fact.NewObjectLayout(schema.Facts)
 	if err != nil {
@@ -213,9 +255,8 @@ func newLogicalNode(spec LogicalNodeSpec, physicalID identity.PhysicalNodeID) (*
 	return node, nil
 }
 
-// ProviderDescriptors returns the immutable capability snapshot captured by
-// the LogicalNode startup handshake. The returned descriptors are detached
-// from the node and may be freely modified by the caller.
+// ProviderDescriptors 返回节点装载后有效 Provider 的能力快照。
+// 返回值与节点状态分离，调用者可自由修改。
 func (p *LogicalNode) ProviderDescriptors() ProviderDescriptorSet {
 	if p == nil {
 		return ProviderDescriptorSet{}

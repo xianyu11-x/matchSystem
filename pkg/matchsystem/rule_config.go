@@ -16,6 +16,8 @@ import (
 	"github.com/xianyu11-x/matchSystem/pkg/identity"
 	"github.com/xianyu11-x/matchSystem/pkg/matchsystem/contract"
 	"github.com/xianyu11-x/matchSystem/pkg/matchsystem/evaluation"
+	"github.com/xianyu11-x/matchSystem/pkg/matchsystem/fact"
+	"github.com/xianyu11-x/matchSystem/pkg/matchsystem/factderivation"
 	"github.com/xianyu11-x/matchSystem/pkg/matchsystem/jsonstrict"
 	"github.com/xianyu11-x/matchSystem/pkg/matchsystem/prefilter"
 )
@@ -84,14 +86,15 @@ func ruleCompileError(path, code, format string, args ...any) error {
 // can consume the products without exposing component implementation details
 // to callers in other packages.
 type CompiledRuleConfig struct {
-	ruleKey     identity.RuleKey
-	contract    contract.Contract
-	plan        *prefilter.Plan
-	evaluation  evaluation.Predicates
-	scorer      CandidateScorer
-	seedPolicy  SeedOrderRuntime
-	config      logicalNodeConfig
-	fingerprint string
+	ruleKey        identity.RuleKey
+	contract       contract.Contract
+	plan           *prefilter.Plan
+	evaluation     evaluation.Predicates
+	scorer         CandidateScorer
+	seedPolicy     SeedOrderRuntime
+	config         logicalNodeConfig
+	fingerprint    string
+	factDerivation *factderivation.Plan
 }
 
 // RuleKey returns this rule's complete namespace-qualified identity.
@@ -112,6 +115,24 @@ func (c *CompiledRuleConfig) Contract() contract.Contract {
 	return c.contract.Clone()
 }
 
+// ExternalFactSpecs 返回需要由外部 Provider 提供的 Fact 声明副本。
+func (c *CompiledRuleConfig) ExternalFactSpecs() []fact.Spec {
+	if c == nil {
+		return nil
+	}
+	derived := make(map[string]struct{})
+	for _, spec := range c.factDerivation.FactSpecs() {
+		derived[spec.Name] = struct{}{}
+	}
+	result := make([]fact.Spec, 0, len(c.contract.Facts))
+	for _, spec := range c.contract.Facts {
+		if _, exists := derived[spec.Name]; !exists {
+			result = append(result, spec)
+		}
+	}
+	return result
+}
+
 // Fingerprint returns the SHA-256 hex digest of the canonicalized complete
 // input document. It includes every top-level and embedded configuration
 // field, including scorer, seed selection, and runtime settings.
@@ -123,14 +144,15 @@ func (c *CompiledRuleConfig) Fingerprint() string {
 }
 
 type ruleJSONEnvelope struct {
-	schemaVersion string
-	ruleKey       identity.RuleKey
-	contract      json.RawMessage
-	prefilter     json.RawMessage
-	evaluation    json.RawMessage
-	scoring       CandidateScorerConfig
-	seedSelection SeedOrderPolicyConfig
-	runtime       ruleRuntimeConfig
+	schemaVersion  string
+	ruleKey        identity.RuleKey
+	contract       json.RawMessage
+	prefilter      json.RawMessage
+	evaluation     json.RawMessage
+	factDerivation json.RawMessage
+	scoring        CandidateScorerConfig
+	seedSelection  SeedOrderPolicyConfig
+	runtime        ruleRuntimeConfig
 }
 
 type ruleRuntimeConfig struct {
@@ -170,7 +192,7 @@ func CompileRuleJSON(data []byte) (*CompiledRuleConfig, error) {
 	}
 	if err := checkRuleJSONFields(object, "$",
 		"schemaVersion", "ruleKey", "contract", "prefilter", "evaluation",
-		"scoring", "seedSelection", "runtime"); err != nil {
+		"scoring", "seedSelection", "runtime", "factDerivation"); err != nil {
 		return nil, err
 	}
 
@@ -197,6 +219,13 @@ func CompileRuleJSON(data []byte) (*CompiledRuleConfig, error) {
 	schema, err := contract.Parse(envelope.contract, contract.DefaultLimits())
 	if err != nil {
 		return nil, adaptRuleConfigError(err, "$.contract", "INVALID_CONTRACT")
+	}
+	var derivation *factderivation.Plan
+	if envelope.factDerivation != nil {
+		derivation, err = factderivation.CompileJSON(envelope.factDerivation, schema, envelope.runtime.maxPlayers)
+		if err != nil {
+			return nil, adaptRuleConfigError(err, "$.factDerivation", "INVALID_FACT_DERIVATION")
+		}
 	}
 	if envelope.scoring.Type == CandidateScorerInt64Field {
 		field, fieldErr := scoringInt64Field(envelope.scoring.Params)
@@ -244,14 +273,15 @@ func CompileRuleJSON(data []byte) (*CompiledRuleConfig, error) {
 	}
 
 	return &CompiledRuleConfig{
-		ruleKey:     envelope.ruleKey,
-		contract:    schema.Clone(),
-		plan:        plan,
-		evaluation:  predicates,
-		scorer:      scorer,
-		seedPolicy:  seedPolicy,
-		config:      config,
-		fingerprint: hex.EncodeToString(fingerprintBytes[:]),
+		ruleKey:        envelope.ruleKey,
+		contract:       schema.Clone(),
+		plan:           plan,
+		evaluation:     predicates,
+		scorer:         scorer,
+		seedPolicy:     seedPolicy,
+		config:         config,
+		fingerprint:    hex.EncodeToString(fingerprintBytes[:]),
+		factDerivation: derivation,
 	}, nil
 }
 
@@ -390,6 +420,9 @@ func parseRuleUint64(raw json.RawMessage) (uint64, error) {
 
 func parseRuleEnvelope(object map[string]json.RawMessage) (ruleJSONEnvelope, error) {
 	var envelope ruleJSONEnvelope
+	if raw, ok := object["factDerivation"]; ok {
+		envelope.factDerivation = cloneRawMessage(raw)
+	}
 	version, err := requiredRuleString(object, "schemaVersion", "$.schemaVersion")
 	if err != nil {
 		return envelope, err
@@ -876,6 +909,10 @@ func adaptRuleConfigError(err error, prefix, fallbackCode string) error {
 	var evaluationErr *evaluation.Error
 	if errors.As(err, &evaluationErr) {
 		return &RuleConfigError{Phase: evaluationErr.Phase, Path: prefixRuleConfigPath(prefix, evaluationErr.Path), Code: evaluationErr.Code, Err: evaluationErr.Err}
+	}
+	var derivationErr *factderivation.Error
+	if errors.As(err, &derivationErr) {
+		return &RuleConfigError{Phase: derivationErr.Phase, Path: prefixRuleConfigPath(prefix, derivationErr.Path), Code: derivationErr.Code, Err: derivationErr.Err}
 	}
 	return &RuleConfigError{Phase: "compile", Path: prefix, Code: fallbackCode, Err: err}
 }

@@ -104,6 +104,18 @@ time=2026-11-24T17:25:16+08:00 level=INFO msg=[match_replay] {"timeline":{...}}
 
 有关内置 Fact、规则库和源节点调度的背景，见 [Fact 来源](fact-sources.md)、[规则库操作](rule-forms.md)和[内核运行流程](../match-system/runtime-flow.md)。
 
+### 使用录制时的规则回放
+
+「目标规则」读取规则库中的已保存版本。导入场景只更新运行部署，规则库中的同一 RuleID 可能仍是旧版本。
+要用录制时的规则回放，请在「规则配置」导入并保存录制所用的 `match-rule/v1` 文件，然后在回放页重新选择该规则。
+混用内置算子和 Python 时，同时在「Fact Provider 来源」选择兼容的部署。回放从目标 RuleJSON 的
+`factDerivation` 生成内置 Fact，并从部署复制所需的外部 Provider 配置。
+
+如果同一 RuleID 的库版本要求外部 Provider 提供某个 Fact，而所选部署由内置算子生成该 Fact，
+握手缺失时会提示规则库与部署的 Fact 来源不一致。检查目标规则的 `factDerivation` 并将对应版本保存到规则库即可。
+
+### 兼容性校验
+
 默认使用独立的内置 Provider。候选规则如需现有部署的 Python 配置，可选择其部署作为 Provider 来源，由回放单独启动 Worker。依赖宿主登记的 Object Fact 时，日志还须包含对应入池及后续变更的历史输入。进程内自定义 Go Provider 暂无通用的隔离复制方式。
 
 首版按下面的条件判定替换是否成立。

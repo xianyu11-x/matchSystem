@@ -219,7 +219,7 @@ func TestReplayRejectsMissingAndIncompatibleAttributes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			target := source.Contract()
 			test.modify(&target)
-			if err := validateReplayContracts(replayTimeline{}, source.Contract(), target, false); err == nil || !strings.Contains(err.Error(), "属性") {
+			if err := validateReplayContracts(replayTimeline{}, source.Contract(), target, target.FactSpecs(), false); err == nil || !strings.Contains(err.Error(), "属性") {
 				t.Fatalf("不兼容属性未在无票据时拒绝: %v", err)
 			}
 		})
@@ -332,7 +332,7 @@ func TestReplayFactSnapshotsAndContractCompatibility(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := validateReplayContracts(replayTimeline{}, source.Contract(), compiled.Contract(), false); err == nil {
+			if err := validateReplayContracts(replayTimeline{}, source.Contract(), compiled.Contract(), compiled.ExternalFactSpecs(), false); err == nil {
 				t.Fatal(fmt.Sprintf("%s 不兼容未拒绝", changed.name))
 			}
 		})

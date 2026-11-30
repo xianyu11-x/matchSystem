@@ -29,8 +29,9 @@ func (provider) Describe() (matchsystem.ProviderDescriptor, error) {
 ```
 
 `LogicalNodeSpec` 不再接收 `FactProviderDescriptor`、
-`ObjectFactProviderDescriptor` 或 `MatchFactProviderDescriptor` 字段。Contract 声明了某个
-scope 的 Fact 时，对应 Provider 必须存在并通过 `Describe()` 返回覆盖该 scope 的每个 Fact；
+`ObjectFactProviderDescriptor` 或 `MatchFactProviderDescriptor` 字段。Contract 声明由外部提供的
+Fact 时，对应 Provider 必须存在并通过 `Describe()` 覆盖分配到该实现的每个 Fact。
+内置算子与外部 Provider 同作用域时，装载会拒绝双方声明相同的输出。
 名称、类型、scope 和 `MaxValues` 必须严格匹配。Descriptor 还可以声明同一 Provider 能计算
 但规则不使用的其他合法 Fact，这些额外项不会自动加入 Contract。错误可以通过
 `var handshakeErr *matchsystem.ProviderHandshakeError; errors.As(err, &handshakeErr)` 识别，
@@ -50,8 +51,9 @@ Descriptor 中公开其它合法能力。Provider Descriptor 只在节点启动�
 Python Provider 将可用的 Tick、Object、Match 回调按 scope 绑定到一个服务端 JSON-lines Worker；脚本
 必须在握手中通过 `describe()` 返回 `Descriptors`。返回值不写入 Scenario，Ready-only
 响应不能从场景字段取得能力。场景替换时 Worker 先握手，失败则旧 runtime 保持运行；成功
-替换或关闭模拟器时回收。运行态 Facts 查询中的 Descriptor `source` 为 `go` 或 `python`，
-分别表示进程内 Go 自描述和 Python Worker 握手。字段和脚本协议见
+替换或关闭模拟器时回收。运行态 Facts 查询中的 Descriptor `source` 可以是 `go`、`python`
+或 `mixed`。`mixed` 表示同一作用域的有效 Descriptor 合并了内置算子与外部 Provider。
+字段和脚本协议见
 [Python Provider 接入](../../simulator/python-provider.md)。
 
 旧 JSON 中的 `factProviderDescriptor`、`objectFactProviderDescriptor`、

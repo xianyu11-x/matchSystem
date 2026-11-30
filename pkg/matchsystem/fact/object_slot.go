@@ -64,7 +64,15 @@ func (layout *ObjectLayout) HasFields() bool {
 // slices into the slot-owned reusable buffers. Values returns the current
 // borrowed layer for diagnostics/validation after the provider returns.
 type Writer struct {
-	slot *ObjectSlot
+	slot        *ObjectSlot
+	deniedNames map[string]struct{}
+}
+
+// DenyWritesTo 返回共享当前槽位的 Writer 副本，并禁止写入指定名称。
+// 名称集合在回调期间必须保持不变；原 Writer 不受影响。
+func (w Writer) DenyWritesTo(names map[string]struct{}) Writer {
+	w.deniedNames = names
+	return w
 }
 
 // SetStrings publishes one complete string-list value. An empty or nil input
@@ -207,6 +215,9 @@ func (w *Writer) Values() Values {
 func (w *Writer) field(name string, expected Type) (objectField, error) {
 	if w == nil || w.slot == nil || w.slot.layout == nil {
 		return objectField{}, newError("facts.object."+name, "MISSING_LAYOUT", "Object Fact layout is nil")
+	}
+	if _, denied := w.deniedNames[name]; denied {
+		return objectField{}, newError("facts.object."+name, "FACT_WRITE_FORBIDDEN", "Object Fact %q is owned by another provider", name)
 	}
 	field, ok := w.slot.layout.fields[name]
 	if !ok {

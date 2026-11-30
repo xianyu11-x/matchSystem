@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -203,15 +204,17 @@ func (s *Simulator) ReplayTimeline(ctx context.Context, request ReplayRequest) (
 		return ReplayResult{}, replayInvalid("$.targetRuleId", "INVALID_TARGET_RULE", err.Error())
 	}
 	sourceContract, targetContract := source.Contract(), target.Contract()
-	if err := validateReplayContracts(timeline, sourceContract, targetContract, selected.PythonProvider != nil); err != nil {
+	targetExternal := target.ExternalFactSpecs()
+	if err := validateReplayContracts(timeline, sourceContract, targetContract, targetExternal, selected.PythonProvider != nil); err != nil {
 		return ReplayResult{}, err
 	}
 
 	key := identity.LogicalNodeKey{Rule: target.RuleKey(), PlacementID: timeline.Events[0].LogicalNode.PlacementID}
 	owner := identity.OwnerRef{PhysicalNodeID: 1, LogicalNode: key}
 	registry := NewObservationRegistry()
+	selectedRuleJSON := selected.RuleJSON
 	selected.LogicalNode, selected.PhysicalNodeID, selected.RuleJSON = key, owner.PhysicalNodeID, raw
-	validator, err := fact.NewValidator(targetContract.FactSpecs())
+	validator, err := fact.NewValidator(targetExternal)
 	if err != nil {
 		return ReplayResult{}, err
 	}
@@ -221,7 +224,7 @@ func (s *Simulator) ReplayTimeline(ctx context.Context, request ReplayRequest) (
 	providerName := "builtin"
 	var worker *PythonWorker
 	if selected.PythonProvider != nil {
-		worker, err = startPythonProvider(*selected.PythonProvider, targetContract.FactSpecs(), newPythonProviderStartupInput(targetContract.FactSpecs(), selected.TickFacts.values()))
+		worker, err = startPythonProvider(*selected.PythonProvider, targetExternal, newPythonProviderStartupInput(targetExternal, selected.TickFacts.values()))
 		if err != nil {
 			return ReplayResult{}, replayInvalid("$.providerLogicalNode", "PROVIDER_START_FAILED", err.Error())
 		}
@@ -229,14 +232,15 @@ func (s *Simulator) ReplayTimeline(ctx context.Context, request ReplayRequest) (
 		selected.FactProvider, selected.ObjectFactProvider, selected.MatchFactProvider = pythonProviderCallbacks(worker, registry, owner)
 		providerName = "python"
 	}
-	spec := runtimeLogicalNodeSpec(selected, targetContract, registry, owner, validator)
+	spec := runtimeLogicalNodeSpec(selected, targetContract, targetExternal, registry, owner, validator)
 	virtualTime := timeline.Events[0].BaseTime
 	recording := &replayTargetHandler{}
 	spec.Logger = slog.New(recording)
 	spec.Timeline = matchsystem.TimelineConfig{Enabled: true, Clock: func() time.Time { return virtualTime }}
 	node, err := matchsystem.NewLogicalNode(spec)
 	if err != nil {
-		return ReplayResult{}, replayInvalid("$.providerLogicalNode", "PROVIDER_INCOMPATIBLE", err.Error())
+		message := replayProviderHandshakeMessage(err, selectedRuleJSON, target)
+		return ReplayResult{}, replayInvalid("$.providerLogicalNode", "PROVIDER_INCOMPATIBLE", message)
 	}
 	if err := validateReplayProviderBindings(timeline.Events[0].ProviderDescriptors, node.ProviderDescriptors(), targetContract); err != nil {
 		return ReplayResult{}, err
@@ -333,6 +337,23 @@ func (s *Simulator) ReplayTimeline(ctx context.Context, request ReplayRequest) (
 	return result, nil
 }
 
+// replayProviderHandshakeMessage 在确定缺失的 Fact 由同 ID 部署规则生成时提示规则版本差异。
+func replayProviderHandshakeMessage(err error, selectedRuleJSON []byte, target *matchsystem.CompiledRuleConfig) string {
+	var handshake *matchsystem.ProviderHandshakeError
+	if !errors.As(err, &handshake) || handshake.Code != matchsystem.ProviderHandshakeMissingFact || handshake.Name == "" || len(selectedRuleJSON) == 0 {
+		return err.Error()
+	}
+	selected, compileErr := matchsystem.CompileRuleJSON(selectedRuleJSON)
+	if compileErr != nil || selected.RuleKey().RuleID != target.RuleKey().RuleID {
+		return err.Error()
+	}
+	derived := derivedFactNames(selected.Contract().FactSpecs(), selected.ExternalFactSpecs())
+	if !derived[handshake.Scope][handshake.Name] {
+		return err.Error()
+	}
+	return fmt.Sprintf("规则库与所选部署的同 ID 规则中 Fact %q 来源不一致：部署通过内置算子提供，规则库要求 Provider 提供。请将部署使用的 RuleJSON 导入并保存到规则库。%v", handshake.Name, err)
+}
+
 type replayTargetHandler struct{ events []matchsystem.TimelineEvent }
 
 func (*replayTargetHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -348,7 +369,7 @@ func (h *replayTargetHandler) Handle(_ context.Context, record slog.Record) erro
 func (h *replayTargetHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *replayTargetHandler) WithGroup(string) slog.Handler      { return h }
 
-func validateReplayContracts(timeline replayTimeline, source, target contract.Contract, python bool) error {
+func validateReplayContracts(timeline replayTimeline, source, target contract.Contract, targetExternal []fact.Spec, python bool) error {
 	sourceValidator, err := source.CompileAttributeValidator()
 	if err != nil {
 		return err
@@ -380,6 +401,8 @@ func validateReplayContracts(timeline replayTimeline, source, target contract.Co
 		if !ok || previous.Type != item.Type || previous.Scope != item.Scope || previous.MaxValues != item.MaxValues {
 			return replayInvalid("$.targetRuleId", "FACT_CONTRACT_MISMATCH", fmt.Sprintf("Fact %q 与源契约的类型、scope 或 maxValues 不兼容", item.Name))
 		}
+	}
+	for _, item := range targetExternal {
 		if !python {
 			supported := (item.Scope == fact.ScopeTick && item.Name == WaitingCountFactName) ||
 				(item.Scope == fact.ScopeObject && (item.Name == WaitingTimeFactName || item.Name == "latencyMs" || item.Name == "preferredRoles")) ||
@@ -395,7 +418,7 @@ func validateReplayContracts(timeline replayTimeline, source, target contract.Co
 			return replayInvalid(fmt.Sprintf("$.timelineJson.facts[%d]", index), "INVALID_SOURCE_FACT", err.Error())
 		}
 		if !python {
-			for _, spec := range target.Facts {
+			for _, spec := range targetExternal {
 				if spec.Scope != fact.ScopeObject {
 					continue
 				}
@@ -429,7 +452,7 @@ func validateReplayContracts(timeline replayTimeline, source, target contract.Co
 			return replayInvalid(path, "TARGET_ATTRIBUTE_MISMATCH", err.Error())
 		}
 		values, hasValues := initialFacts[event.Sequence]
-		for _, spec := range target.Facts {
+		for _, spec := range targetExternal {
 			if spec.Scope != fact.ScopeObject {
 				continue
 			}

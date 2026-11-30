@@ -12,7 +12,7 @@
 - [Go 接入指南](go-consumer.md)：外部模块依赖、`pkg/` 导入边界和本地开发替换。
 - [Client Router 路由与选择器](client-router.md)：规则身份、物理节点路由快照和队列选路。
 - [根包代码索引](code-reference.md)：公共类型、入口和私有协作组件。
-- [包级文档矩阵](packages.md)：根包及六个子包的架构、代码索引和用户指南。
+- [包级文档矩阵](packages.md)：根包和子包的架构、代码索引和用户指南。
 
 ## 配置参考
 
@@ -24,6 +24,7 @@
   · [最近值查询](reference/prefilter.md#查找最近的-int64-值)
 - [Evaluation](reference/evaluation.md)
 - [Match Fact Provider](reference/match-fact-provider.md)
+- [配置型 Fact 算子](reference/fact-derivation.md)
 - [Provider Descriptor](reference/provider-descriptor.md)
 - [LogicalNode Fact 元数据](reference/logical-node-fact-metadata.md)
 

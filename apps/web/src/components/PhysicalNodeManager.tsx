@@ -23,6 +23,7 @@ import {
 import type { MatchRuleDocument, Scenario, Topology } from '../types'
 import { EmptyState, StatusPill } from './States'
 import { RouteUpdateIntervalField } from './RouteUpdateIntervalField'
+import { NodeFactProviders } from './NodeFactProviders'
 
 export function PhysicalNodeEditor({
   form,
@@ -504,6 +505,7 @@ export function PhysicalNodeManager({
                             <StatusPill status={node.state} />
                           </div>
                           <span>{formatNumber(node.ticketCount)} 个等待对象</span>
+                          <NodeFactProviders node={node} />
                         </li>
                       ))}
                     </ul>

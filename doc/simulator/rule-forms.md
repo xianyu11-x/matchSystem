@@ -10,6 +10,7 @@ Rules（规则配置页）管理独立的 `match-rule/v1` 规则库。可在规�
 | --- | --- |
 | 字段契约 / Attributes | name、type、集合 maxValues；关联索引随名称同步，保留自定义索引上限 |
 | 字段契约 / Facts | name、type、scope、集合 maxValues、description |
+| Fact 算子 | 通过规则 JSON 的 `factDerivation` 配置。规则库导入、表单编辑和导出会保留此段。 |
 | 字段契约 / Indexes | 关联 Attribute、类型兼容的 multi_value/int64_range、keyType、maxDocumentValues、maxQueryValues；索引类型与键类型由属性类型决定 |
 | 字段契约 / 高级 Limits | maxBytes、maxDepth、maxChildren、maxStringBytes、maxIndexes、maxAttributes、maxFacts、maxValues、maxDocumentValues、maxQueryValues；可清除恢复默认 |
 | 预筛选 | 全部 8 个 Bitmap 操作的类型化输入、条件分支、关联索引；runtime.containsProbeThreshold 可省略或设置 |
@@ -23,6 +24,7 @@ Rules（规则配置页）管理独立的 `match-rule/v1` 规则库。可在规�
 `schemaVersion` 和表达式 `resultType` 由版本与输入类型决定，不作为自由文本修改。
 物理节点的调度选择器在拓扑中配置。每条匹配规则的 SeedOrder（种子顺序）由上表的种子表单编辑。
 混合种子策略的权重可以直接填写相对比例，单侧设为 `0` 时关闭该方向。[种子参数](../match-system/parameters.md#seedselection)
+Fact 算子及各作用域参数见[配置型 Fact 算子](../match-system/reference/fact-derivation.md)。
 
 ## 新建、复制与删除
 

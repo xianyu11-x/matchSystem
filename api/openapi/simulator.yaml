@@ -1552,7 +1552,7 @@ components:
           type: string
 
     FactProviderDescriptor:
-      description: Provider-side startup self-description declaration. Go supplies it through an in-process Describe call and Python supplies it through the Worker JSON-lines handshake. It is independent from Contract Facts and runtime values. It is returned only as runtime metadata; it is not a Scenario field.
+      description: Effective runtime descriptor for one Fact scope. It may describe a Go or Python Provider, native fact derivation, or their combination. It is returned as runtime metadata and is not a Scenario field.
       type: object
       required: [id, version, source]
       additionalProperties: false
@@ -1567,10 +1567,10 @@ components:
             $ref: '#/components/schemas/FactSpec'
         source:
           type: string
-          enum: [go, python]
-          description: Provider implementation that supplied the descriptor during startup self-description; go is an in-process Describe call and python is the Worker JSON-lines handshake.
+          enum: [go, python, mixed]
+          description: Implementation source; go includes native fact derivation, python is a Worker JSON-lines handshake, and mixed combines native derivation with an external provider in the same scope.
     ProviderDescriptorSet:
-      description: Effective startup declarations for Tick, Object, and Match providers. The descriptors are independent from Contract Facts and runtime values and are obtained from the providers' startup self-description; Go uses an in-process Describe call and Python uses the Worker handshake.
+      description: Effective descriptors for the Tick, Object, and Match scopes. External capabilities come from Go Describe calls or the Python Worker handshake; native derivation capabilities and mixed descriptors are composed by the core.
       type: object
       additionalProperties: false
       properties:

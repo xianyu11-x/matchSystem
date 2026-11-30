@@ -366,6 +366,91 @@ L=50/S=500 的 Top-L heap 减少了保留结果的 backing 大小，但 heap 操
 高于同批 L>=S 场景的 `11.767/15.287 ms`。两组完整 benchmark 均受 Windows 阶段
 计时粒度和运行负载影响，适合比较路径趋势，不作为跨机器 SLA。
 
+## 加权分数匹配规则 91099
+
+2026-11-30，未提交工作区，Windows amd64、Go 1.24.6、Intel Core i7-13700、`GOMAXPROCS=24`。
+测量规则为 `scratch/91099`，文件为 `dist/weighted-score-python-client/match-rule.json`，编译指纹为
+`18c1bd22d7be9a6940979787d13fb06319b4319e5d8cdc377efe9bf8c0cb8068`。
+
+### 票据字段与索引
+
+| 属性 | 类型 | 用途 |
+| --- | --- | --- |
+| `Score` | `int64` | 玩家分数，用于预筛和候选距离排序。 |
+| `AINum` | `int64` | 该票的 AI 数配置，入组后取全组最大值。 |
+| `PlayerID` | `uint64s`，最多 1 项 | 玩家 ID。压测中每张票填写一个 ID。 |
+| `BlackList` | `uint64s`，最多 3 项 | 该玩家的黑名单，可为空。 |
+
+规则为 `Score` 声明一个 `int64_range` 索引。等待时间使用票据自带的 `CreatedAt`。
+
+### Fact 计算
+
+全部 7 个 Fact 由 `factDerivation` 中的内置算子计算。Match Fact 以种子初始化，每成功加入一张票就更新一次。
+
+| 作用域 | Fact | 类型与容量 | 算子与计算方式 |
+| --- | --- | --- | --- |
+| Tick | `blacklistExpireAfterMs` | `int64` | `int64_constant` 返回 `1000` 毫秒。 |
+| Object | `waitingTime` | `int64` | `elapsed_since_created_at` 计算 `max(0, 本轮匹配时间 - CreatedAt)`，超出 `int64` 上界时取上界。 |
+| Object | `effectiveBlackList` | `uint64s`，最多 3 项 | `uint64s_expire_after_wait` 在该票等待时间严格超过 `1000` 毫秒时返回空列表，否则保留 `BlackList`。每张票独立判断。 |
+| Match | `realCount` | `int64` | `count_tickets` 统计已入组的真人票数，种子计为 1。 |
+| Match | `maxAINum` | `int64` | `int64_max` 取所有已入组票据的 `AINum` 最大值。 |
+| Match | `playerIDs` | `uint64s`，最多 8 项 | `uint64s_union` 汇总组内所有 `PlayerID`。 |
+| Match | `activeBlackLists` | `uint64s`，最多 24 项 | `uint64s_union` 汇总组内所有 `effectiveBlackList`。 |
+
+### 种子选择、预筛与候选排序
+
+1. `latest_oldest_weighted` 以 `latestWeight=80`、`oldestWeight=20` 挑选种子。最新方向按实际入池顺序从后向前取票，等待最久方向按 `CreatedAt` 从小到大取票，创建时间相同时先取较早入池的票。权重按有效种子尝试累计，累计值保留到下一轮，同一轮内每张票最多作为种子尝试一次。
+2. 预筛用 `lookup_range` 查询 `Score` 索引，取闭区间 `[种子 Score - 容差, 种子 Score + 容差]`。种子等待不足 `10000` 毫秒时容差为 `100`，达到 `10000` 毫秒时容差扩大到 `1000`。
+3. 去掉种子自身后，按 DocID 升序选取最多 `500` 个候选参与评分。`int64_distance` 只使用 `Score`，权重为 `1`，按 `abs(候选 Score - 种子 Score)` 从小到大排序，分差相同按 DocID 升序。评分后保留最靠前的 `50` 个。
+4. 按排序逐个检查候选。通过 `canJoin` 就加入并更新组内 Fact，随后检查 `canComplete`。
+
+### 入组与成局
+
+候选加入 `canJoin` 必须同时满足以下三项。
+
+1. 候选的 `PlayerID` 与组内的 `activeBlackLists` 没有交集。
+2. 候选的 `effectiveBlackList` 与组内的 `playerIDs` 没有交集。
+3. 加入后仍满足 `realCount + 1 + max(maxAINum, 候选 AINum) <= 8`。
+
+成局 `canComplete` 要求当前组满足 `realCount + maxAINum == 8`。
+
+### 运行预算
+
+| 配置 | 值 | 含义 |
+| --- | ---: | --- |
+| `candidateScoringLimitPerSeed` | 500 | 每个种子最多评分的候选数。 |
+| `candidateLimitPerSeed` | 50 | 每个种子评分后最多保留的候选数。 |
+| `maxPlayers` | 8 | 每组最多容纳 8 张 Ticket。 |
+| `attemptLimitPerProduceMatch` | 500 | 一次匹配调用最多尝试的有效种子数。 |
+| `attemptLimitPerMatchRound` | 500 | 同一轮所有匹配调用合计最多尝试的有效种子数。 |
+
+### 压测口径与结果
+
+每档 3 次预热和 20 个测量样本。每个样本填充一个新 `LogicalNode`，开始一轮后连续调用 20 次
+`ProduceMatchWithMetrics`。`setup` 只计入池，热路径时间是启动一轮及 20 次匹配调用的总耗时，
+live heap 在填完队列并 GC 后采集，包含合成票据和节点。固定种子生成 `Score=1..500`、
+`AINum=0..3`、等待时间 `0..14999` ms、每票 0–3 个池内随机黑名单 ID，`PlayerID` 取 TicketID。
+
+| 等待池 | 入池 setup p50/p95 ms | 一轮加 20 次匹配 p50/p95 ms | live heap p50 MiB | 每样本成局数 | 每样本出池真人票 |
+|---:|---:|---:|---:|---:|---:|
+| 10,000 | 23.843 / 25.980 | 6.029 / 6.999 | 26.856 | 20 | 107 |
+| 20,000 | 49.738 / 55.285 | 7.001 / 7.514 | 53.171 | 20 | 106 |
+| 50,000 | 131.959 / 140.162 | 8.511 / 9.022 | 130.329 | 20 | 104 |
+| 100,000 | 273.660 / 399.661 | 12.256 / 15.023 | 260.116 | 20 | 107 |
+
+80 个样本的 1,600 次调用全部成局，无失败、无耗尽。驱动逐局检查真人票数加最大 `AINum`
+等于 8、分差在种子容差内、有效黑名单双向无冲突和票据不重复出池。10 万池中，每个样本
+累计预筛返回 1,177,450 个候选，实际评分 10,000 个。候选排序和预筛 p95 分别为 8.244 ms
+和 7.297 ms，各阶段的独立分位数不可直接相加。随机黑名单负载的实际冲突稀疏，适用于
+观察常规成功路径。本规则与历史基准使用不同的匹配条件和真人票数，耗时用于各自负载参考。
+
+本地压测驱动和原始数据保存在 Git 忽略的 `dist/weighted-score-benchmark-2026-11-30/`。
+从当前工作区复跑的命令如下。
+
+```powershell
+go run ./dist/weighted-score-benchmark-2026-11-30/benchmark.go '-json=dist/weighted-score-benchmark-2026-11-30/results.json'
+```
+
 ## 开发准备与复现验证
 
 下面第一条 `gofmt -w` 会修改源码，只用于准备未格式化的本地改动；复现已有提交的基准时

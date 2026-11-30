@@ -5,6 +5,27 @@
 
 ## 核心匹配
 
+### 内置 Fact 算子与外部 Provider 共存
+
+2026-11-30，在基于 `a117c7a` 的未提交工作区使用 Windows x64、Go 1.24.6、Python 3.14.2
+验证。`go test ./... -count=1`、`go vet ./...` 和
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-expression-deps.ps1` 通过。
+
+- [算子测试](../../../pkg/matchsystem/factderivation)验证输出作用域、类型、容量、缺值、等待
+  失效边界和 `int64_add` 正负值与溢出。[规则编译测试](../../../pkg/matchsystem/fact_derivation_config_test.go)
+  验证外部 Fact 子集、指纹和结构化错误路径。
+- [核心组合测试](../../../pkg/matchsystem/fact_derivation_provider_test.go)验证同一作用域的完整
+  匹配流程、输出冲突、外部错误传播和累加溢出时的提交原子性。
+- [模拟器集成测试](../../../internal/simulator/fact_derivation_test.go)验证纯内置、混合默认 Provider、
+  混合 Go/Python 握手和输出、同名冲突及回放。旧的纯外部规则通过原集成测试。
+- 使用本地 `dist/weighted-score-match/test_integration.py` 对纯 Python 和纯内置算子运行同一批
+  7 个隔离模拟器场景，两者的成局结果都符合预期。内置规则同时校验了字段累加结果。
+  本地场景和 Python 测试脚本属于 Git 忽略产物。
+- Web 全量测试 51 个文件、312 项通过，包含 `factDerivation` 的 Schema、编辑及导入导出
+  往返，以及 `mixed` 来源解析。Web 生产构建通过，Vite 报出既有的分块大小提示。
+
+接口说明见[配置型 Fact 算子](../../match-system/reference/fact-derivation.md)。
+
 ### 加权种子策略
 
 2026-11-30，在未提交工作区、Windows x64、Go 1.24.6 环境执行 `go test ./... -count=1`
@@ -145,6 +166,16 @@ Ticket 1–8 匹配成一局。该验证覆盖了 Web 和桌面共用的 HTTP �
 已通过 `go test ./... -count=1`、`go vet ./...`、`go build ./...`、`scripts/check-go-consumer.ps1`、Web 测试及生产构建。Vite 仍提示主包超过 500 kB。上述真实服务验收使用内置 Provider。回归用例见[模拟器回放测试](../../../internal/simulator/replay_test.go)、[核心录制测试](../../../pkg/matchsystem/timeline_test.go)及[HTTP 测试](../../../internal/simulatorapi/replay_test.go)。
 
 额外的 Go `-race` 检测未能运行。当前 Windows 环境默认禁用 CGO，已安装的 MSVC 目标 clang 不支持 Go 所需的 `-mthreads` 选项。
+
+### 混编规则的同规则回放
+
+2026-11-30，未提交工作区，Windows。使用独立模拟器实例提取便携版录制的 1,165 条事件。
+场景部署和录制的 `91099` 使用相同的混编规则，`blacklistExpireAfterMs` 由内置 Tick 算子生成。
+将不含 `factDerivation` 的同 ID 规则放入规则库会复现 HTTP 422 `PROVIDER_INCOMPATIBLE`。
+用录制时的规则替换隔离规则库副本后，回放完成 13 轮、65 次调用及 65 局，所有成局的成员和顺序与源记录一致。
+从修复后的源码构建模拟器 API，使用同一输入再次验证。旧规则库的响应保留 `PROVIDER_INCOMPATIBLE`，
+并明确指出冲突 Fact 和更新规则库的操作。同版本回放仍与源记录一致。
+已通过 `go test ./... -count=1`、`go vet ./...` 和 Web Fact 算子配置导入导出测试。
 
 ### 八票 FIFO 示例规则
 

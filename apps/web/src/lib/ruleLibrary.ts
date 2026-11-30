@@ -126,6 +126,7 @@ function parsePortable(value: unknown, capabilities?: Capabilities): MatchRuleDo
     'contract',
     'prefilter',
     'evaluation',
+    'factDerivation',
     'scoring',
     'seedSelection',
     'runtime',

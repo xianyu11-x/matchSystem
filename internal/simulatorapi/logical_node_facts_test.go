@@ -93,6 +93,36 @@ func TestLogicalNodeFactsEndpointReturnsDetachedMetadata(t *testing.T) {
 	}
 }
 
+func TestLogicalNodeFactsEndpointReportsMixedProvider(t *testing.T) {
+	key := identity.LogicalNodeKey{Rule: identity.RuleKey{Namespace: "facts", RuleID: 1}, PlacementID: testPlacement("p1")}
+	raw := bytes.Replace(apiRuleJSON("facts", 1), []byte(`"facts":[]`), []byte(`"facts":[{"name":"party-size","type":"int64","scope":"tick"},{"name":"clock","type":"int64","scope":"tick"}]`), 1)
+	raw = bytes.Replace(raw, []byte(`"contract":`), []byte(`"factDerivation":{"schemaVersion":"fact-derivation/v1","tick":[{"output":"clock","op":"int64_constant","params":{"value":7}}]},"contract":`), 1)
+	rule := simulator.NewRuleSpec(key, testPhysical("p1"), raw)
+	rule.FactProvider = apiDescribedTickProvider{}
+	runtime, err := simulator.NewSimulator(simulator.Scenario{PhysicalNodes: []simulator.PhysicalNodeSpec{simulator.NewPhysicalNodeSpec(testPhysical("p1"), "inproc://p1")}, Rules: []simulator.RuleSpec{rule}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+	server := httptest.NewServer(NewHandler(NewSimulatorAdapter(runtime)))
+	defer server.Close()
+	response, err := server.Client().Get(server.URL + "/api/v1/logical-nodes/facts?ruleNamespace=474191651361140340&ruleId=1&placementId=17745680053102999587")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	var wire LogicalNodeFactsResponse
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("Fact metadata endpoint status=%d", response.StatusCode)
+	}
+	if err := json.NewDecoder(response.Body).Decode(&wire); err != nil {
+		t.Fatal(err)
+	}
+	if len(wire.ContractFacts) != 2 || wire.ProviderDescriptors.Tick == nil || wire.ProviderDescriptors.Tick.Source != "mixed" || len(wire.ProviderDescriptors.Tick.Facts) != 2 {
+		t.Fatalf("混合来源或完整事实契约丢失：%+v", wire)
+	}
+}
+
 func TestLogicalNodeFactsEndpointReturnsNotImplementedForLegacyService(t *testing.T) {
 	server := httptest.NewServer(NewHandler(&fakeService{}))
 	defer server.Close()

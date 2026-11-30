@@ -17,7 +17,7 @@ Seed runtime、PhysicalNode 选择器和诊断指标。Evaluation 的 `CanJoinIn
 | --- | --- | --- |
 | `ticket.go` | `TicketID`、`Ticket`、`Match` | 指向 `common` 的类型别名；根包不创建第二套 Ticket |
 | `fact_types.go` | `FactType`、`FactSpec`、`FactScope`、`Facts`、`ObjectFactWriter`、`FactValidator`、`TickProvider`、`ObjectProvider`、`MatchProvider` | 指向 `fact`/`common` 的别名，以及按 Tick/Object/Match 作用域区分的强类型自描述 Provider 接口 |
-| `rule_config.go` | `CompileRuleJSON`、`CompiledRuleConfig`、`RuleConfigError` | 解析、编译并校验唯一 `match-rule/v1` RuleJSON |
+| `rule_config.go` | `CompileRuleJSON`、`CompiledRuleConfig`、`RuleConfigError` | 解析并编译 RuleJSON，分出内置算子与外部 Provider 负责的 Fact |
 | `evaluation_runtime.go` | `CandidateScoreContext`、`CandidateScorer` | 候选评分的只读运行时上下文与回调 |
 | `candidate_scorer_builtin.go` | `NewCandidateScorer`、`decodeCandidateScorerParams` | 统一解码内置评分参数，按评分类型完成校验并构造评分回调。距离评分按数组项校验精确键名，并报告带下标的错误路径 |
 | `provider_descriptor.go` | `ProviderHandshakeError`、`ProviderHandshake*` 错误码 | Provider 启动自描述与 Contract 校验的结构化失败边界 |
@@ -43,7 +43,7 @@ LogicalNode 的内部预算。
 | --- | --- |
 | `Key` | 必须通过 `identity.LogicalNodeKey.Validate`；Rule 部分必须与 RuleJSON.ruleKey 一致 |
 | `RuleJSON` | 唯一且完整的 `match-rule/v1` 配置，包含所有规则行为和运行预算 |
-| `MatchFactProvider` | Contract 含 `scope: match` Fact 时必须非 nil；由宿主注入 `MatchProvider`，并通过 `Describe()` 自描述能力 |
+| `MatchFactProvider` | Contract 含由外部提供的 `scope: match` Fact 时必填。由宿主注入 `MatchProvider`，并通过 `Describe()` 自描述能力 |
 | `FactProvider` | 可选；每次 `ProduceMatch` 至多创建一次 Tick 层，由宿主注入 `TickProvider`；接收 `TickFactInput`（包含 `Now` 和只读 `Node` 快照），Provider 通过 `Describe()` 返回能力 |
 | `ObjectFactProvider` | 可选；有 Object Fact 时每个 Ticket/generation 至多执行一次，由宿主注入 `ObjectProvider`，通过 `ObjectFactWriter` 同步写入 slot；无 Object Fact 时不建 slot且不调用 |
 | `MatchFactSnapshotMode` | `None`（默认，只返回 Tickets）或 `DeepCopy`（在 Match 中携带 detached Match/Object Facts） |
@@ -78,6 +78,9 @@ Provider 握手失败通过 `ProviderHandshakeError` 返回，并使用稳定的
 Provider Descriptor 的 Fact 集合可以是 Contract 集合的超集；Provider-only 的额外合法 Fact
 不会触发握手错误。没有 Contract Fact 的 scope 也可以保留合法的非空 Descriptor，且不会因此
 产生 Contract 义务。
+
+RuleJSON 配置 `factDerivation` 时，节点在装载时按名称组合内置与外部输出。
+见[配置型 Fact 算子](reference/fact-derivation.md#外部-provider-的接入)。
 
 ## 3. PhysicalNode API
 

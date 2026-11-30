@@ -59,15 +59,9 @@ type PythonProviderDescriptors struct {
 	Match  *ms.ProviderDescriptor
 }
 
-// pythonProviderStartupInput is sent once as the handshake Input for the
-// production simulator binding. The normal StartPythonProvider entry point
-// keeps this input nil for callers that use the generic RPC adapter. A
-// provider may use the context to project its response onto the current Rule
-// Contract without receiving the full Contract on every business RPC.
-//
-// Fact metadata is encoded with string type names so a script does not need to
-// depend on Go's internal numeric Fact type constants. TickFacts uses the
-// existing PascalCase Facts wire shape used by business RPC responses.
+// pythonProviderStartupInput 在模拟器绑定时作为一次性握手输入；通用 RPC 入口仍传 nil。
+// ContractFacts 只包含外部 Provider 负责的声明，TickFacts 是宿主管理的静态值。
+// 类型使用字符串名称，TickFacts 沿用业务响应中的 PascalCase 结构。
 type pythonProviderStartupInput struct {
 	ContractFacts []pythonProviderStartupFact `json:"ContractFacts"`
 	TickFacts     ms.Facts                    `json:"TickFacts"`

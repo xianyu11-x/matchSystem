@@ -60,6 +60,9 @@ flowchart TD
 `latest_oldest_weighted` 将最新入池和等待最久两个方向合成一条 Seed 流。两端共享轮内去重，
 权重累计保留到下一轮，轮次和调用的尝试上限按有效 Seed 计算。[参数与顺序](parameters.md#seedselection)
 
+如果规则配置了 [`factDerivation`](reference/fact-derivation.md)，LogicalNode 在装载时按 Fact
+名称组合内置计划和外部 Provider。匹配流程读取各作用域的完整合并结果。
+
 一次 `LogicalNode.ProduceMatch(ctx)` 中，每个 Seed 按以下顺序评估。Tick Fact 在首个 Seed 预留后准备，
 供该次调用的所有 Seed 尝试复用。
 

@@ -116,6 +116,7 @@ function matchRuleForValidation(rule: RuleDocument): MatchRuleDocument {
     contract: rule.contract,
     prefilter: rule.prefilter,
     evaluation: rule.evaluation,
+    ...(rule.factDerivation !== undefined ? { factDerivation: rule.factDerivation } : {}),
     scoring: rule.scoring,
     seedSelection: rule.seedSelection,
     runtime: rule.runtime,

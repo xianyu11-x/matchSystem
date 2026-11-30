@@ -5,7 +5,7 @@ export type FieldType = Exclude<ValueType, 'bool' | 'bitmap'>
 export type FactScope = 'tick' | 'object' | 'match'
 
 /** Authority for a provider descriptor exposed by the running LogicalNode. */
-export type ProviderDescriptorSource = 'go' | 'python'
+export type ProviderDescriptorSource = 'go' | 'python' | 'mixed'
 
 export interface AttributeSpec {
   name: string
@@ -295,6 +295,7 @@ export interface RuleSummary {
   contract: LogicalNodeContract
   prefilter: PrefilterDocument
   evaluation: EvaluationDocument
+  factDerivation?: FactDerivation
   scoring?: CandidateScoringConfig
   seedSelection?: SeedSelectionConfig
   runtime?: RuleRuntimeConfig
@@ -339,6 +340,7 @@ export interface RuleDocument {
   contract: LogicalNodeContract
   prefilter: PrefilterDocument
   evaluation: EvaluationDocument
+  factDerivation?: FactDerivation
   scoring: CandidateScoringConfig
   seedSelection: SeedSelectionConfig
   runtime: RuleRuntimeConfig
@@ -355,6 +357,20 @@ export interface ApiRuleKey {
   ruleId: string | number
 }
 
+/** 规则中按作用域配置的 Fact 派生算子。 */
+export interface FactDerivation {
+  schemaVersion: 'fact-derivation/v1'
+  tick?: FactDerivationEntry[]
+  object?: FactDerivationEntry[]
+  match?: FactDerivationEntry[]
+}
+
+export interface FactDerivationEntry {
+  output: string
+  op: string
+  params: JsonObject
+}
+
 /** Complete portable rule configuration sent as `RuleSpec.rule` on the API. */
 export interface MatchRuleDocument {
   schemaVersion: 'match-rule/v1'
@@ -362,6 +378,7 @@ export interface MatchRuleDocument {
   contract: LogicalNodeContract
   prefilter: PrefilterDocument
   evaluation: EvaluationDocument
+  factDerivation?: FactDerivation
   scoring: CandidateScoringConfig
   seedSelection: SeedSelectionConfig
   runtime: RuleRuntimeConfig

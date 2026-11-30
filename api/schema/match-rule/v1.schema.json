@@ -26,6 +26,7 @@
       }
     },
     "contract": {"$ref": "https://matchsystem.local/schema/logical-node-contract/v3"},
+    "factDerivation": {"$ref": "#/$defs/factDerivation"},
     "prefilter": {"$ref": "https://matchsystem.local/schema/prefilter/v3"},
     "evaluation": {"$ref": "https://matchsystem.local/schema/evaluation/v3"},
     "scoring": {
@@ -205,6 +206,89 @@
     }
   },
   "$defs": {
+    "factDerivation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion"],
+      "anyOf": [{"required": ["tick"]}, {"required": ["object"]}, {"required": ["match"]}],
+      "properties": {
+        "schemaVersion": {"const": "fact-derivation/v1"},
+        "tick": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/derivedTickFact"}},
+        "object": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/derivedObjectFact"}},
+        "match": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/derivedMatchFact"}}
+      }
+    },
+    "derivedTickFact": {
+      "type": "object", "additionalProperties": false, "required": ["output", "op", "params"],
+      "properties": {
+        "output": {"type": "string", "minLength": 1},
+        "op": {"const": "int64_constant"},
+        "params": {
+          "type": "object", "additionalProperties": false, "required": ["value"],
+          "properties": {"value": {"type": "integer"}}
+        }
+      }
+    },
+    "derivedObjectFact": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["output", "op", "params"],
+          "properties": {
+            "output": {"type": "string", "minLength": 1},
+            "op": {"const": "elapsed_since_created_at"},
+            "params": {"type": "object", "additionalProperties": false}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["output", "op", "params"],
+          "properties": {
+            "output": {"type": "string", "minLength": 1},
+            "op": {"const": "uint64s_expire_after_wait"},
+            "params": {
+              "type": "object", "additionalProperties": false, "required": ["input", "after"],
+              "properties": {
+                "input": {
+                  "type": "object", "additionalProperties": false, "required": ["source", "name"],
+                  "properties": {"source": {"const": "ticket_attribute"}, "name": {"type": "string", "minLength": 1}}
+                },
+                "after": {
+                  "type": "object", "additionalProperties": false, "required": ["source", "name"],
+                  "properties": {"source": {"const": "tick_fact"}, "name": {"type": "string", "minLength": 1}}
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "derivedMatchFact": {
+      "oneOf": [
+        {
+          "type": "object", "additionalProperties": false, "required": ["output", "op", "params"],
+          "properties": {
+            "output": {"type": "string", "minLength": 1},
+            "op": {"const": "count_tickets"},
+            "params": {"type": "object", "additionalProperties": false}
+          }
+        },
+        {
+          "type": "object", "additionalProperties": false, "required": ["output", "op", "params"],
+          "properties": {
+            "output": {"type": "string", "minLength": 1},
+            "op": {"enum": ["int64_add", "int64_max", "uint64s_union"]},
+            "params": {
+              "type": "object", "additionalProperties": false, "required": ["input"],
+              "properties": {
+                "input": {
+                  "type": "object", "additionalProperties": false, "required": ["source", "name"],
+                  "properties": {"source": {"enum": ["ticket_attribute", "object_fact"]}, "name": {"type": "string", "minLength": 1}}
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "namespace": {
       "description": "Optional free-text alias. Rule identity is determined solely by ruleId.",
       "type": "string"

@@ -11,7 +11,7 @@
 `identity` 定义匹配核心和客户端共用的 `RuleKey`、`LogicalNodeKey` 和 `OwnerRef`，
 这些身份字段统一采用 `uint64`。路由表与可注入选择器见[路由接入](client-router.md)。
 `matchsystem` 的 `contract`、`evaluation`、`expression`、
-`fact`、`jsonstrict` 和 `prefilter` 六个子包也可按各自的导出 API 使用。
+`fact`、`factderivation`、`jsonstrict` 和 `prefilter` 子包也可按各自的导出 API 使用。
 这些包共同版本化；模拟器宿主仍在 `internal/simulator` 和 `internal/simulatorapi`。
 `pkg/` 代码在本仓库内只依赖 `pkg/`。Go 标准库与第三方模块仍可直接使用，例如
 `prefilter` 使用 RoaringBitmap。依赖方向和验证入口见 [Go 接入指南](go-consumer.md#包与宿主边界)。
@@ -23,6 +23,7 @@
 RuleJSON (match-rule/v1)
        ├── ruleKey -> complete RuleKey identity
        ├── contract -> shared logical-node-contract/v3 schema
+       ├── factDerivation -> built-in Fact plan (optional)
        ├── prefilter -> immutable Plan -> IndexStore/TickSession -> DocSet
        ├── evaluation -> CanJoin / CanComplete Bool predicates
        ├── scoring(type+params) -> built-in candidate scoring
@@ -39,7 +40,7 @@ PhysicalNode (跨 LogicalNode 选择)
 RuleJSON 是规则行为的唯一配置来源；其中 `contract` 是所有表达式和内置算法共享的
 声明来源。`expression` 提供 Prefilter 和 Evaluation 共用的标量语言；`fact` 提供三种
 Fact scope、clone 和测试/调试校验工具；`jsonstrict` 只负责 JSON 结构安全。根包的
-编排入口不复制这些模型。Fact Provider 实现仍由宿主动态注入。
+编排入口将内置计划和宿主注入的 Provider 按名称组合为各作用域的有效 Provider。
 
 ## 2. 生命周期与所有权
 
@@ -66,12 +67,12 @@ owner goroutine，串行调用 `Load`、`Reconfigure`、`Add`、`Remove`、`Clea
    Fact 不能是 `scope: match`；
 3. 从 `scoring` 编译内置评分，从 `seedSelection` 编译内置 Seed 顺序，并校验类型、
    参数和 Contract Attribute 绑定；
-4. 从 `runtime` 读取候选上限、组大小和两个 Seed 尝试上限；四个值必须为正整数；
-5. Contract 含 Match Fact 时要求宿主提供非 nil `MatchFactProvider`，并创建
+4. 从 `runtime` 读取候选上限、组大小和两个 Seed 尝试上限，然后编译可选 `factDerivation`；
+5. 按内置和外部的输出归属握手并组装 Provider，接着创建
    `ticketStore` 与 `seedEvaluator`，返回 `Ready` 状态的隔离 LogicalNode。
 
 完整 RuleJSON 在创建后保存为防御性快照。`CompiledRuleConfig.Fingerprint()` 覆盖
-RuleID、Contract、Prefilter、Evaluation、评分、Seed 选择和 runtime。Provider 实现
+RuleID、Contract、Prefilter、Evaluation、评分、Seed 选择、`factDerivation` 和 runtime。外部 Provider 实现
 属于宿主动态依赖，不写入规则文件。
 
 ## 4. 一轮匹配的固定流程

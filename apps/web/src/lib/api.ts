@@ -513,6 +513,9 @@ function matchRuleFromDocument(document: RuleDocument): MatchRuleDocument {
     contract: structuredClone(document.contract),
     prefilter: structuredClone(document.prefilter),
     evaluation: structuredClone(document.evaluation),
+    ...(document.factDerivation !== undefined
+      ? { factDerivation: structuredClone(document.factDerivation) }
+      : {}),
     scoring: structuredClone(document.scoring),
     seedSelection: structuredClone(document.seedSelection),
     runtime: structuredClone(document.runtime),
@@ -525,7 +528,7 @@ function pythonProviderToScenarioField(provider: PythonProviderConfig | undefine
 }
 
 function providerDescriptorSourceFromWire(value: unknown): ProviderDescriptorSource | undefined {
-  return value === 'go' || value === 'python' ? value : undefined
+  return value === 'go' || value === 'python' || value === 'mixed' ? value : undefined
 }
 
 /** Convert the editor's convenient flat Fact map to the simulator's typed
@@ -626,6 +629,7 @@ function scenarioFromWire(response: WireScenarioResponse): Scenario {
     const scoring = valueAt(aggregate, 'scoring') as CandidateScoringConfig | undefined
     const seedSelection = valueAt(aggregate, 'seedSelection') as SeedSelectionConfig | undefined
     const runtime = valueAt(aggregate, 'runtime') as Partial<RuleRuntimeConfig> | undefined
+    const factDerivation = valueAt(aggregate, 'factDerivation') as RuleSummary['factDerivation']
     const pythonProvider = valueAt(item, 'pythonProvider') as WirePythonProviderConfig | undefined
     const pythonProviderConfig: PythonProviderConfig | undefined =
       pythonProvider &&
@@ -660,6 +664,7 @@ function scenarioFromWire(response: WireScenarioResponse): Scenario {
       evaluation: asObject(
         valueAt(aggregate, 'evaluation'),
       ) as unknown as RuleSummary['evaluation'],
+      ...(factDerivation !== undefined ? { factDerivation: structuredClone(factDerivation) } : {}),
       scoring: scoring ?? defaultScoring,
       seedSelection: seedSelection ?? defaultSeedSelection,
       runtime: { ...defaultRuntime, ...(runtime ?? {}) },
@@ -688,6 +693,9 @@ function ruleDocumentFromSummary(summary: Scenario['rules'][number]): RuleDocume
     contract: summary.contract,
     prefilter: summary.prefilter,
     evaluation: summary.evaluation,
+    ...(summary.factDerivation !== undefined
+      ? { factDerivation: structuredClone(summary.factDerivation) }
+      : {}),
     scoring: summary.scoring ?? defaultScoring,
     seedSelection: summary.seedSelection ?? defaultSeedSelection,
     runtime: { ...defaultRuntime, ...(summary.runtime ?? {}) },

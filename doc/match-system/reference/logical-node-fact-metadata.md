@@ -19,9 +19,9 @@ ProviderDescriptor 中的描述仅用于展示。集合关系是 Contract Facts 
 Provider Descriptor Facts 的子集：Contract 使用的每个 Fact 必须在 Descriptor 中存在并
 逐项匹配上述元数据，而 Descriptor 可以额外声明规则不使用的合法 Fact。没有 Contract
 Fact 的 scope 也可以保留合法的非空 Descriptor。Python Provider 的脚本来源还会在
-自描述阶段返回这些元数据；Go Provider 在进程内调用 `Describe()`，Python Provider 在
-JSON-lines 握手中返回 `Descriptors`。查询响应将来源标记为 `source: "go"` 或
-`source: "python"`，不会回填为 Scenario 字段。能力不能由 Contract 反向合成。
+自描述阶段返回这些元数据。Go Provider 在进程内调用 `Describe()`，Python Provider 在
+JSON-lines 握手中返回 `Descriptors`，内置算子从编译后的计划声明输出。查询响应的 `source`
+表示当前作用域的有效来源，约定见[下文](#http-接口)。
 
 ## 核心查询接口
 
@@ -82,9 +82,10 @@ GET /api/v1/logical-nodes/facts?ruleId=1&placementId=1
 }
 ```
 
-HTTP 返回的 `type` 和 `scope` 是字符串，避免调用方依赖核心的数值枚举。`source` 仅
-用于说明有效 Descriptor 的来源：`go` 是 Go Provider 的进程内 `Describe()` 返回，
-`python` 是 Python 启动握手返回；它不是 Scenario 请求中的可写字段。
+HTTP 返回的 `type` 和 `scope` 使用字符串。`source` 用于说明有效 Descriptor 的来源。
+`go` 包含 Go Provider 的进程内自描述和纯内置算子。`python` 表示 Python 启动握手。
+`mixed` 表示同一作用域组合了内置算子与外部 Provider。场景文件通过规则和 Provider 绑定
+表达来源，查询响应据此生成。
 查询不存在的 LogicalNode 返回 `404 LOGICAL_NODE_NOT_FOUND`；缺少或非法查询
 参数返回 `400 INVALID_QUERY`。未实现 `LogicalNodeFactService` 的自定义 HTTP
 Service 返回 `501 NOT_IMPLEMENTED`。

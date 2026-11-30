@@ -202,9 +202,7 @@ type LogicalNodeFactMetadata struct {
 	TickProviderDescriptor   *matchsystem.ProviderDescriptor
 	ObjectProviderDescriptor *matchsystem.ProviderDescriptor
 	MatchProviderDescriptor  *matchsystem.ProviderDescriptor
-	// DescriptorSource records the implementation language that supplied the
-	// effective runtime descriptor. It is empty for a scope without a
-	// descriptor, "go" for Go Providers, and "python" for Python Providers.
+	// DescriptorSource 标识描述来源：go、python，或原生派生与外部 Provider 组合的 mixed。
 	TickProviderDescriptorSource   string
 	ObjectProviderDescriptorSource string
 	MatchProviderDescriptorSource  string

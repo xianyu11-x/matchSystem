@@ -168,8 +168,7 @@ func validateScenarioForNode(scenario Scenario, providerNode *identity.PhysicalN
 			continue
 		}
 		fingerprintByRule[compiled.RuleKey().RuleID] = compiled.Fingerprint()
-		schema := compiled.Contract()
-		validator, err := fact.NewValidator(schema.Facts)
+		validator, err := fact.NewValidator(compiled.ExternalFactSpecs())
 		if err != nil {
 			issues = append(issues, issueAt(path+".rule.contract.facts", "INVALID_FACT_CONTRACT", err))
 			continue
@@ -208,7 +207,7 @@ func compileRuleForValidation(rule RuleSpec, checkProvider bool) (*matchsystem.C
 		return compiled, nil
 	}
 	owner := identity.OwnerRef{LogicalNode: rule.LogicalNode, PhysicalNodeID: 1}
-	spec := runtimeLogicalNodeSpec(rule, schema, NewObservationRegistry(), owner, nil)
+	spec := runtimeLogicalNodeSpec(rule, schema, compiled.ExternalFactSpecs(), NewObservationRegistry(), owner, nil)
 	_, err = matchsystem.NewLogicalNode(spec)
 	if err != nil {
 		return nil, err

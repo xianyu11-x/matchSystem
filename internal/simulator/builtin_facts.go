@@ -80,6 +80,7 @@ func simulatorTickFactProvider(static FactSnapshot, specs []fact.Spec) simulator
 type simulatorObjectProvider struct {
 	registry *ObservationRegistry
 	owner    identity.OwnerRef
+	allowed  map[string]bool
 }
 
 func (p simulatorObjectProvider) Describe() (matchsystem.ProviderDescriptor, error) {
@@ -100,30 +101,36 @@ func (p simulatorObjectProvider) Provide(object *common.Ticket, now int64, _ mat
 	}
 	if p.registry != nil {
 		if values, ok := p.registry.ObjectFacts(p.owner, object.TicketID); ok {
-			if err := copyBuiltinObjectFacts(values, out); err != nil {
+			if err := copyBuiltinObjectFacts(values, out, p.allowed); err != nil {
 				return err
 			}
 		}
 	}
-	if err := setBuiltinInt64(out, WaitingTimeFactName, elapsedFactTime(now, object.CreatedAt)); err != nil {
-		return err
+	if p.allowed[WaitingTimeFactName] {
+		if err := setBuiltinInt64(out, WaitingTimeFactName, elapsedFactTime(now, object.CreatedAt)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func simulatorObjectFactProvider(registry *ObservationRegistry, owner identity.OwnerRef, _ []fact.Spec) simulatorObjectProvider {
-	return simulatorObjectProvider{registry: registry, owner: owner}
+func simulatorObjectFactProvider(registry *ObservationRegistry, owner identity.OwnerRef, specs []fact.Spec) simulatorObjectProvider {
+	allowed := make(map[string]bool, len(specs))
+	for _, spec := range specs {
+		allowed[spec.Name] = true
+	}
+	return simulatorObjectProvider{registry: registry, owner: owner, allowed: allowed}
 }
 
-func copyBuiltinObjectFacts(values matchsystem.Facts, out matchsystem.ObjectFactWriter) error {
-	if values.StringLists != nil {
+func copyBuiltinObjectFacts(values matchsystem.Facts, out matchsystem.ObjectFactWriter, allowed map[string]bool) error {
+	if values.StringLists != nil && allowed["preferredRoles"] {
 		if raw, ok := values.StringLists["preferredRoles"]; ok {
 			if err := setBuiltinStrings(out, "preferredRoles", raw); err != nil {
 				return err
 			}
 		}
 	}
-	if values.Int64Values != nil {
+	if values.Int64Values != nil && allowed["latencyMs"] {
 		if raw, ok := values.Int64Values["latencyMs"]; ok {
 			if err := setBuiltinInt64(out, "latencyMs", raw); err != nil {
 				return err
