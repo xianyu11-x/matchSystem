@@ -3,6 +3,7 @@ export interface ReplayTimelineItem {
   offsetNs?: number | string | bigint
   kind: string
   label: string
+  focus?: boolean
 }
 
 export const TIMELINE_LANES = [
@@ -33,6 +34,10 @@ export interface PreparedTimeline {
   entries: TimedEvent[]
   sortedEntries: TimedEvent[]
   byIndex: Map<number, TimedEvent>
+  visibleIndices: number[]
+  visiblePositionByIndex: Map<number, number>
+  collapsedCount: number
+  invalidCount: number
   minimum?: bigint
   maximum?: bigint
 }
@@ -135,25 +140,65 @@ export function timelineOffset(value: ReplayTimelineItem['offsetNs']): bigint | 
   }
 }
 
-export function prepareReplayTimeline(events: ReplayTimelineItem[]): PreparedTimeline {
+/** 显式焦点标记优先，未标记时保留未知事件，避免遗漏新的事件类型。 */
+export function isReplayTimelineFocusEvent(event: ReplayTimelineItem): boolean {
+  if (event.focus !== undefined) return event.focus
+  return (
+    event.kind !== 'round_begin' && event.kind !== 'stream_start' && event.kind !== 'stream_end'
+  )
+}
+
+/** 无论显示模式如何，全域范围均取自原始事件；只为可见事件创建布局数据。 */
+export function prepareReplayTimeline(
+  events: ReplayTimelineItem[],
+  mode: 'focus' | 'all' = 'all',
+  timeBounds?: TimelineRange,
+): PreparedTimeline {
   const entries: TimedEvent[] = []
   const byIndex = new Map<number, TimedEvent>()
-  let minimum: bigint | undefined
-  let maximum: bigint | undefined
+  const visibleIndices: number[] = []
+  const visiblePositionByIndex = new Map<number, number>()
+  let collapsedCount = 0
+  let invalidCount = 0
+  let minimum: bigint | undefined =
+    timeBounds && timeBounds.minimum <= timeBounds.maximum ? timeBounds.minimum : undefined
+  let maximum: bigint | undefined =
+    timeBounds && timeBounds.minimum <= timeBounds.maximum ? timeBounds.maximum : undefined
   events.forEach((event, index) => {
+    const focused = isReplayTimelineFocusEvent(event)
+    if (!focused) collapsedCount++
+    const visible = mode === 'all' || focused
+    if (visible) {
+      visiblePositionByIndex.set(index, visibleIndices.length)
+      visibleIndices.push(index)
+    }
     const offset = timelineOffset(event.offsetNs)
-    if (offset === undefined) return
+    if (offset === undefined) {
+      if (visible) invalidCount++
+      return
+    }
+    if (minimum === undefined || offset < minimum) minimum = offset
+    if (maximum === undefined || offset > maximum) maximum = offset
+    if (!visible) return
     const lane = (knownLanes.has(event.kind) ? event.kind : 'other') as TimelineLane
     const entry = { index, offset, lane }
     entries.push(entry)
     byIndex.set(index, entry)
-    if (minimum === undefined || offset < minimum) minimum = offset
-    if (maximum === undefined || offset > maximum) maximum = offset
   })
   const sortedEntries = [...entries].sort((left, right) =>
     left.offset < right.offset ? -1 : left.offset > right.offset ? 1 : left.index - right.index,
   )
-  return { entries, sortedEntries, byIndex, minimum, maximum }
+  return {
+    entries,
+    sortedEntries,
+    byIndex,
+    visibleIndices,
+    visiblePositionByIndex,
+    collapsedCount,
+    invalidCount,
+    minimum,
+    maximum,
+  }
 }
 
 /** 窄屏适当减小留白，始终为绘图区保留可用宽度。 */
@@ -211,13 +256,14 @@ export function replayTimelineTicks(
   minimum: bigint,
   maximum: bigint,
   width: number,
+  minimumSpacing = 150,
 ): TimelineTick[] {
   if (minimum === maximum) {
     return [{ offset: minimum, x: width / 2, label: formatTick(minimum, 1_000_000n) }]
   }
   const span = maximum - minimum
   const divisions = BigInt(
-    Math.max(2, Math.floor((width - 2 * replayTimelinePadding(width)) / 150)),
+    Math.max(2, Math.floor((width - 2 * replayTimelinePadding(width)) / minimumSpacing)),
   )
   let step = niceStep((span + divisions / 2n) / divisions)
   let first = firstTick(minimum, step)

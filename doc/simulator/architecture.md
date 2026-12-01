@@ -19,7 +19,8 @@ apps/web -> HTTP/SSE -> simulator API -> simulator application -> matchsystem
 
 ## 2. 技术选型
 
-模拟器从匹配内核的结构化日志构建逻辑节点时间线，回放任务另外创建候选规则的逻辑节点，使用录制的轮次时间和调用顺序。Web 与桌面端共享同一套提取和回放 HTTP 接口。[逻辑节点时间线](timeline-replay.md)
+模拟器从匹配内核的结构化日志构建逻辑节点时间线，回放任务另外创建候选规则的逻辑节点，可使用录制调度或按本次参数生成虚拟轮次。Web 与桌面端共享同一套提取和回放 HTTP 接口。[逻辑节点时间线](timeline-replay.md)
+[目录扫描模块](../../apps/web/src/lib/replayFolder.ts)在 Web Worker 中读取分片并建立关键事件索引。[回放页面](../../apps/web/src/pages/Replay.tsx)显示聚合视图，HTTP 回放继续以单个逻辑节点实例为单位。
 
 客户端采用 React 19 + TypeScript + Vite SPA：
 

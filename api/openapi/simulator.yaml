@@ -657,7 +657,19 @@ paths:
         optional provider deployment supplies runtime Fact configuration. A failed
         preflight returns 422; a failure after execution begins returns a 200
         result with status interrupted and the completed events. Existing live
-        queues are unaffected. Timeline text is limited to 32 MiB.
+        queues are unaffected. Timeline text is limited to 32 MiB. Omit schedule
+        to replay the recorded round and call opportunities. With schedule, the
+        candidate node consumes source Ticket operations and Object Fact updates,
+        but ignores recorded round and Match outcomes. It runs on a fixed grid
+        from baseTime and emits only input operations, boundaries, candidate
+        Matches, and errors. Inputs and Facts exactly coincident with a grid time
+        are applied before that scheduled round; otherwise their nanosecond
+        ordering is preserved. Optional inclusive millisecond offsets
+        select a result window; the candidate node is warmed up from the stream
+        origin first. Each round ends early when the queue is empty or an
+        unsuccessful call attempts no seeds. Calls counts actual invocations.
+        Scheduled execution is limited to 2,000,000 rounds and
+        200,000,000 calls including warmup; crossing either limit interrupts it.
       requestBody:
         required: true
         content:
@@ -919,6 +931,34 @@ components:
           pattern: '^[1-9][0-9]*$'
         providerLogicalNode:
           $ref: '../schema/simulator-scenario/v1.schema.json#/$defs/logicalNode'
+        schedule:
+          $ref: '#/components/schemas/ReplaySchedule'
+
+    ReplaySchedule:
+      type: object
+      additionalProperties: false
+      required: [intervalMs, maxCallsPerRound]
+      properties:
+        intervalMs:
+          type: integer
+          minimum: 1
+          maximum: 86400000
+          description: Fixed interval in milliseconds from the source baseTime.
+        maxCallsPerRound:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Maximum ProduceMatch calls per round. An empty candidate queue or a call without a Match or seed attempts ends the round early.
+        startOffsetMs:
+          type: integer
+          minimum: 0
+          maximum: 9223372036854
+          description: Inclusive result-window start relative to baseTime; omitted means zero. Earlier inputs are replayed as warmup.
+        endOffsetMs:
+          type: integer
+          minimum: 0
+          maximum: 9223372036854
+          description: Inclusive result-window end relative to baseTime; omitted means the last event's offset. Both endpoints must lie within the timeline and start must not exceed end.
 
     ReplayResult:
       type: object
@@ -939,6 +979,8 @@ components:
           type: string
         provider:
           type: string
+        schedule:
+          $ref: '#/components/schemas/ReplaySchedule'
         events:
           type: array
           items:
@@ -962,6 +1004,16 @@ components:
         sequence:
           type: string
           pattern: '^[0-9]+$'
+          description: Recorded sequence in recorded mode; continuous result sequence in schedule mode.
+        sourceSequence:
+          type: string
+          pattern: '^[0-9]+$'
+          description: Original source sequence for a retained source operation in schedule mode; absent for a scheduled Match.
+        callInRound:
+          type: integer
+          minimum: 1
+          maximum: 100
+          description: Actual call index in the scheduled round for a candidate Match or a scheduled call error.
         type:
           type: string
           enum: [stream_start, stream_end, ticket_add, ticket_withdraw, ticket_remove, round_begin, produce_match]
@@ -972,7 +1024,7 @@ components:
           type: string
         now:
           type: string
-          description: Recorded logical round time, in the host's business time unit.
+          description: Recorded logical round time in recorded mode; Unix milliseconds at the event or scheduled round in schedule mode.
         status:
           type: string
           enum: [applied, matched, no_match, already_left, error]

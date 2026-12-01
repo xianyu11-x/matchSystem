@@ -6,6 +6,7 @@
 
 | 日期 | 提交 | 设计变化 | 当前影响 |
 | --- | --- | --- | --- |
+| 2026-12-01 | 本次提交 | 时间线精简、配置节拍和目录聚合 | 目录关键事件按队列聚合。可打开同一来源的连续段，以原始票据输入和可配置节拍计算候选成局。见[时间线回放](../simulator/timeline-replay.md)和[回放 ADR](adr/structured-logging-and-match-replay.md#2026-12-01-配置节拍与观察数据)。 |
 | 2026-11-30 | 本次提交 | 明确同 RuleID 的规则库与部署之间的回放 Fact 来源冲突 | 当规则库要求外部 Provider 提供 Fact 而所选部署在规则内生成该 Fact 时，握手缺失错误提示核对并保存对应的 RuleJSON。见[同规则回放](../simulator/timeline-replay.md#使用录制时的规则回放)和[验证记录](testing/functional-validation.md#混编规则的同规则回放)。 |
 | 2026-11-30 | 本次提交 | 支持内置 Fact 算子与外部 Provider 共存 | `factDerivation` 按名称声明内置输出，其他 Fact 由外部 Provider 提供。Match 支持 `int64_add`。见[算子配置](../match-system/reference/fact-derivation.md)和[ADR](adr/configurable-fact-operators.md)。 |
 | 2026-11-30 | `a117c7a` | 以相对权重混合最新入池和等待最久的种子 | `latest_oldest_weighted` 按有效尝试跨轮累计权重，两种顺序共享队列和轮内去重。见[种子策略参数](../match-system/parameters.md#seedselection)和[功能验证](testing/functional-validation.md#加权种子策略)。 |

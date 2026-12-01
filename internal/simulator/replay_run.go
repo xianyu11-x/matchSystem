@@ -23,10 +23,21 @@ type ReplayRequest struct {
 	TimelineJSON        string                   `json:"timelineJson"`
 	TargetRuleID        string                   `json:"targetRuleId"`
 	ProviderLogicalNode *identity.LogicalNodeKey `json:"providerLogicalNode,omitempty"`
+	Schedule            *ReplaySchedule          `json:"schedule,omitempty"`
+}
+
+// ReplaySchedule 定义相对录制起点的虚拟匹配频率和可选闭区间。
+type ReplaySchedule struct {
+	IntervalMS       int64  `json:"intervalMs"`
+	MaxCallsPerRound int    `json:"maxCallsPerRound"`
+	StartOffsetMS    *int64 `json:"startOffsetMs,omitempty"`
+	EndOffsetMS      *int64 `json:"endOffsetMs,omitempty"`
 }
 
 type ReplayEventResult struct {
 	Sequence        string   `json:"sequence"`
+	SourceSequence  string   `json:"sourceSequence,omitempty"`
+	CallInRound     int      `json:"callInRound,omitempty"`
 	Type            string   `json:"type"`
 	OffsetNS        string   `json:"offsetNs"`
 	Round           string   `json:"round"`
@@ -46,6 +57,7 @@ type ReplayResult struct {
 	InterruptedAt string              `json:"interruptedAt,omitempty"`
 	Error         string              `json:"error,omitempty"`
 	Provider      string              `json:"provider"`
+	Schedule      *ReplaySchedule     `json:"schedule,omitempty"`
 	Events        []ReplayEventResult `json:"events"`
 	Rounds        int                 `json:"rounds"`
 	Calls         int                 `json:"calls"`
@@ -164,6 +176,14 @@ func (s *Simulator) ReplayTimeline(ctx context.Context, request ReplayRequest) (
 	if err := validateReplayTimeline(timeline); err != nil {
 		return ReplayResult{}, err
 	}
+	var scheduleRange replayScheduleRange
+	if request.Schedule != nil {
+		var err error
+		scheduleRange, err = validateReplaySchedule(*request.Schedule, timeline)
+		if err != nil {
+			return ReplayResult{}, err
+		}
+	}
 	ruleID, err := strconv.ParseUint(request.TargetRuleID, 10, 64)
 	if err != nil || ruleID == 0 || strconv.FormatUint(ruleID, 10) != request.TargetRuleID {
 		return ReplayResult{}, replayInvalid("$.targetRuleId", "INVALID_RULE_ID", "目标规则 ID 必须是规范十进制字符串")
@@ -235,8 +255,10 @@ func (s *Simulator) ReplayTimeline(ctx context.Context, request ReplayRequest) (
 	spec := runtimeLogicalNodeSpec(selected, targetContract, targetExternal, registry, owner, validator)
 	virtualTime := timeline.Events[0].BaseTime
 	recording := &replayTargetHandler{}
-	spec.Logger = slog.New(recording)
-	spec.Timeline = matchsystem.TimelineConfig{Enabled: true, Clock: func() time.Time { return virtualTime }}
+	if request.Schedule == nil {
+		spec.Logger = slog.New(recording)
+		spec.Timeline = matchsystem.TimelineConfig{Enabled: true, Clock: func() time.Time { return virtualTime }}
+	}
 	node, err := matchsystem.NewLogicalNode(spec)
 	if err != nil {
 		message := replayProviderHandshakeMessage(err, selectedRuleJSON, target)
@@ -244,6 +266,9 @@ func (s *Simulator) ReplayTimeline(ctx context.Context, request ReplayRequest) (
 	}
 	if err := validateReplayProviderBindings(timeline.Events[0].ProviderDescriptors, node.ProviderDescriptors(), targetContract); err != nil {
 		return ReplayResult{}, err
+	}
+	if request.Schedule != nil {
+		return replayScheduled(ctx, node, registry, owner, timeline, request, scheduleRange, providerName), nil
 	}
 	result := ReplayResult{InstanceID: timeline.InstanceID, TargetRuleID: request.TargetRuleID, Status: "completed", Provider: providerName, Events: make([]ReplayEventResult, 0, len(timeline.Events))}
 	active := make(map[uint64]uint64)

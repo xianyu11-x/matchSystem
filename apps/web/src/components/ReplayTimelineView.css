@@ -31,6 +31,27 @@
   margin: 4px 0 0;
 }
 
+.replay-timeline-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.replay-timeline-filter > div {
+  display: flex;
+  gap: 4px;
+}
+
+.replay-timeline-filter button[aria-pressed='true'] {
+  border-color: #8aa8d2;
+  color: #254f8c;
+  background: #eaf2fe;
+}
+
 .replay-timeline-empty {
   margin: 0;
   padding: 0 20px 18px;
@@ -165,19 +186,12 @@
   font:
     10px ui-monospace,
     monospace;
-  max-width: 180px;
+  max-width: 215px;
   overflow: hidden;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
   transform: translateX(-50%);
-}
-
-.replay-timeline-tick[data-edge='start'] span {
-  transform: none;
-}
-
-.replay-timeline-tick[data-edge='end'] span {
-  transform: translateX(-100%);
 }
 
 .replay-timeline-track {

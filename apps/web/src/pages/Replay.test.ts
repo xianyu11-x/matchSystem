@@ -1,8 +1,16 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import { buildReplayTimelineRows, EventTimeline, ReplayEventDetail } from './Replay'
+import {
+  buildFolderTimelineRows,
+  buildReplayTimelineRows,
+  EventTimeline,
+  formatReplayAbsoluteTime,
+  parseReplaySchedule,
+  ReplayEventDetail,
+} from './Replay'
 import type { ReplayEvent } from '../lib/replay'
+import type { ReplayFolderEvent } from '../lib/replayFolder'
 
 function textContent(markup: string) {
   return markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
@@ -113,4 +121,114 @@ it('选中结果后按序号对照源规则，保留两侧成员、种子次数�
   expect(details).toContain('源调用：已成局 · 尝试种子 2 · 成员 11, 12')
   expect(details).toContain('查看完整事件')
   expect(details).toContain('查看完整源事件')
+})
+
+it('仅折叠明确未成局的匹配调用，源或候选成局及错误始终保留', () => {
+  const source: ReplayEvent[] = [
+    { sequence: 1, type: 'produce_match', result: 'no_match' },
+    { sequence: 2, type: 'produce_match', result: 'match' },
+    { sequence: 3, type: 'produce_match', result: 'no_match', error: '源错误' },
+    { sequence: 4, type: 'produce_match', result: 'no_match' },
+  ]
+  const result: ReplayEvent[] = [
+    { sequence: 1, type: 'produce_match', status: 'no_match' },
+    { sequence: 2, type: 'produce_match', status: 'no_match' },
+    { sequence: 3, type: 'produce_match', status: 'no_match' },
+    { sequence: 4, type: 'produce_match', status: 'matched' },
+    { sequence: 5, type: 'produce_match', status: 'error' },
+    { sequence: 6, type: 'produce_match', status: 'unknown' },
+  ]
+  expect(buildReplayTimelineRows(source).map((row) => row.focus)).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ])
+  expect(buildReplayTimelineRows(result, source, true).map((row) => row.focus)).toEqual([
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+  ])
+})
+
+it('目录事件按绝对纳秒定位并保留来源，格式化保留纳秒精度', () => {
+  const events: ReplayFolderEvent[] = [
+    {
+      sequence: 1,
+      type: 'ticket_add',
+      ticketId: '99',
+      rowId: 'file0-seq7',
+      sourceSequence: '7',
+      sourceOffsetNs: '123',
+      absoluteTimeNs: '1700000000123456789',
+      windowInitial: true,
+      shardIndex: 0,
+    },
+    {
+      sequence: 2,
+      type: 'produce_match',
+      result: 'match',
+      rowId: 'file1-seq8',
+      sourceSequence: '8',
+      shardIndex: 1,
+    },
+  ]
+  const rows = buildFolderTimelineRows(events)
+  expect(rows.map((row) => [row.id, row.offsetNs, row.folderEvent.shardIndex])).toEqual([
+    ['file0-seq7', '1700000000123456789', 0],
+    ['file1-seq8', undefined, 1],
+  ])
+  expect(rows[0].label).toContain('票据 99')
+  expect(rows[0].label).toContain('窗口初始票据')
+  expect(formatReplayAbsoluteTime(1_700_000_000_123_456_789n)).toMatch(
+    /\.123456789 UTC[+-]\d{2}:\d{2}$/,
+  )
+  expect(formatReplayAbsoluteTime(-1n)).toMatch(/\.999999999 UTC[+-]\d{2}:\d{2}$/)
+})
+
+it('节拍结果仅按显式源序号对照，合成调用保留真实轮内调用位置', () => {
+  const source: ReplayEvent[] = [
+    { sequence: 1, type: 'produce_match', result: 'match', matchTicketIds: ['source'] },
+    { sequence: 5, type: 'ticket_add', ticketId: '42' },
+  ]
+  const result: ReplayEvent[] = [
+    { sequence: '1', type: 'produce_match', status: 'matched', callInRound: 9, ticketIds: ['new'] },
+    { sequence: '2', type: 'ticket_add', status: 'applied', sourceSequence: '5' },
+  ]
+  const rows = buildReplayTimelineRows(result, source, true, true)
+  expect(rows[0].source).toBeUndefined()
+  expect(rows[0].call).toBe(9)
+  expect(rows[0].label).toContain('匹配调用 9')
+  expect(rows[1].source).toBe(source[1])
+  expect(rows[1].label).toContain('票据 42')
+  const details = textContent(
+    renderToStaticMarkup(createElement(ReplayEventDetail, { row: rows[0], result: true })),
+  )
+  expect(details).toContain('成员 new')
+  expect(details).not.toContain('源调用')
+  expect(details).not.toContain('source')
+})
+
+it('节拍参数保留可选边界并校验整数、范围及先后顺序', () => {
+  const input = { intervalMs: '200', maxCallsPerRound: '10', startOffsetMs: '', endOffsetMs: '' }
+  expect(parseReplaySchedule(input).value).toEqual({ intervalMs: 200, maxCallsPerRound: 10 })
+  expect(
+    parseReplaySchedule({ ...input, startOffsetMs: '0', endOffsetMs: '100' }, 100).value,
+  ).toEqual({
+    intervalMs: 200,
+    maxCallsPerRound: 10,
+    startOffsetMs: 0,
+    endOffsetMs: 100,
+  })
+  expect(parseReplaySchedule({ ...input, intervalMs: '0' }).error).toBeTruthy()
+  expect(parseReplaySchedule({ ...input, intervalMs: '1.5' }).error).toBeTruthy()
+  expect(parseReplaySchedule({ ...input, maxCallsPerRound: '101' }).error).toBeTruthy()
+  expect(parseReplaySchedule({ ...input, startOffsetMs: '-1' }).error).toBeTruthy()
+  expect(
+    parseReplaySchedule({ ...input, startOffsetMs: '101', endOffsetMs: '100' }).error,
+  ).toBeTruthy()
+  expect(parseReplaySchedule({ ...input, endOffsetMs: '101' }, 100).error).toBeTruthy()
 })

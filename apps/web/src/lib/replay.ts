@@ -23,14 +23,24 @@ export interface ReplayExtractResult {
   timelineJson?: string
 }
 
+export interface ReplaySchedule {
+  intervalMs: number
+  maxCallsPerRound: number
+  startOffsetMs?: number
+  endOffsetMs?: number
+}
+
 export interface ReplayRequest {
   timelineJson: string
   targetRuleId: string
   providerLogicalNode?: { rule: ApiRuleKey; placementId: string }
+  schedule?: ReplaySchedule
 }
 
 export interface ReplayEvent {
   sequence: ReplayInteger
+  sourceSequence?: ReplayInteger
+  callInRound?: number
   type: string
   offsetNs?: ReplayInteger
   round?: ReplayInteger
@@ -58,6 +68,7 @@ export interface ReplayResult {
   calls: ReplayInteger
   matches: ReplayInteger
   seedAttempts: ReplayInteger
+  schedule?: ReplaySchedule
 }
 
 export interface ReplayTimeline {
@@ -66,33 +77,48 @@ export interface ReplayTimeline {
   events: ReplayEvent[]
 }
 
-/** 仅用于展示：将 JSON 中超出安全范围的整数保留为十进制字符串。 */
-export function parseReplayJson<T>(text: string): T {
-  let converted = ''
-  let index = 0
-  while (index < text.length) {
-    const start = index
-    if (text[index] === '"') {
-      index++
-      while (index < text.length) {
-        if (text[index] === '\\') index += 2
-        else if (text[index++] === '"') break
+/** 跳过字符串并仅替换不安全的整数，避免长字符串触发正则回溯栈溢出。 */
+export function rewriteReplayUnsafeIntegers(
+  text: string,
+  replace: (token: string) => string,
+): string {
+  const next = /["0-9-]/g
+  const number = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y
+  const parts: string[] = []
+  let previous = 0
+  let found: RegExpExecArray | null
+  while ((found = next.exec(text))) {
+    const start = found.index
+    if (found[0] === '"') {
+      let end = start + 1
+      for (;;) {
+        end = text.indexOf('"', end)
+        if (end < 0) return text
+        let slash = end - 1
+        while (slash > start && text[slash] === '\\') slash--
+        if ((end - 1 - slash) % 2 === 0) {
+          next.lastIndex = end + 1
+          break
+        }
+        end++
       }
-      converted += text.slice(start, index)
       continue
     }
-    if (text[index] === '-' || /[0-9]/.test(text[index])) {
-      const token = text.slice(index).match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/)?.[0]
-      if (token) {
-        index += token.length
-        converted +=
-          /^-?\d+$/.test(token) && !Number.isSafeInteger(Number(token)) ? `"${token}"` : token
-        continue
-      }
+    number.lastIndex = start
+    const token = number.exec(text)?.[0]
+    if (!token) continue
+    next.lastIndex = start + token.length
+    if (token.length >= 16 && /^-?\d+$/.test(token) && !Number.isSafeInteger(Number(token))) {
+      parts.push(text.slice(previous, start), replace(token))
+      previous = start + token.length
     }
-    converted += text[index++]
   }
-  return JSON.parse(converted) as T
+  return parts.length ? parts.join('') + text.slice(previous) : text
+}
+
+/** 仅用于展示：将 JSON 中超出安全范围的整数保留为十进制字符串。 */
+export function parseReplayJson<T>(text: string): T {
+  return JSON.parse(rewriteReplayUnsafeIntegers(text, (token) => `"${token}"`)) as T
 }
 
 export function readReplayTimeline(text: string): ReplayTimeline {

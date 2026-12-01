@@ -17,6 +17,64 @@ function event(index: number, offsetNs: ReplayTimelineItem['offsetNs']): ReplayT
 }
 
 describe('时间轴的时间窗口', () => {
+  it('焦点模式先过滤布局数据，完整时间范围和原始索引仍来自全部事件', () => {
+    const events: ReplayTimelineItem[] = [
+      { ...event(0, 0), kind: 'stream_start' },
+      { ...event(1, 10), kind: 'round_begin' },
+      { ...event(2, 20), kind: 'produce_match', focus: false },
+      event(3, 30),
+      { ...event(4, 40), kind: 'produce_match', focus: true },
+      { ...event(5, undefined), kind: 'round_begin', focus: true },
+      { ...event(6, undefined), kind: 'round_begin' },
+      { ...event(7, 100), kind: 'stream_end' },
+    ]
+    const focus = prepareReplayTimeline(events, 'focus')
+    expect(focus.visibleIndices).toEqual([3, 4, 5])
+    expect([...focus.visiblePositionByIndex]).toEqual([
+      [3, 0],
+      [4, 1],
+      [5, 2],
+    ])
+    expect(focus.entries.map((entry) => entry.index)).toEqual([3, 4])
+    expect(focus.collapsedCount).toBe(5)
+    expect(focus.invalidCount).toBe(1)
+    expect([focus.minimum, focus.maximum]).toEqual([0n, 100n])
+    expect(replayTimelineHistogram(focus, 2)).toEqual([2, 0])
+    expect([...layoutReplayTimeline(focus, 560).groupByIndex.keys()]).toEqual([3, 4])
+
+    const all = prepareReplayTimeline(events, 'all')
+    expect(all.visibleIndices).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+    expect(all.collapsedCount).toBe(5)
+    expect(all.invalidCount).toBe(2)
+    expect([all.minimum, all.maximum]).toEqual([focus.minimum, focus.maximum])
+  })
+
+  it('大量轮次和未成局调用不进入焦点布局，未知类型和显式异常仍保留', () => {
+    const events: ReplayTimelineItem[] = Array.from({ length: 50_000 }, (_, index) => ({
+      ...event(index, index),
+      kind: index % 2 ? 'round_begin' : 'produce_match',
+      focus: index % 2 ? undefined : false,
+    }))
+    events.push({ ...event(50_000, 50_000), kind: 'round_begin', focus: true })
+    events.push({ ...event(50_001, 50_001), kind: 'future_event' })
+    const prepared = prepareReplayTimeline(events, 'focus')
+    expect(prepared.collapsedCount).toBe(50_000)
+    expect(prepared.entries.map((entry) => entry.index)).toEqual([50_000, 50_001])
+    expect(prepared.sortedEntries).toHaveLength(2)
+    expect(layoutReplayTimeline(prepared, 560).groupByIndex.size).toBe(2)
+  })
+
+  it('外部完整时间范围用于密度和缩放，且不会截断超出范围的事件', () => {
+    const events = [event(0, 25), event(1, 75)]
+    const full = prepareReplayTimeline(events, 'focus', { minimum: 0n, maximum: 100n })
+    expect([full.minimum, full.maximum]).toEqual([0n, 100n])
+    expect(replayTimelineHistogram(full, 4)).toEqual([0, 1, 0, 1])
+    const expanded = prepareReplayTimeline(events, 'focus', { minimum: 30n, maximum: 70n })
+    expect([expanded.minimum, expanded.maximum]).toEqual([25n, 75n])
+    const invalid = prepareReplayTimeline(events, 'focus', { minimum: 100n, maximum: 0n })
+    expect([invalid.minimum, invalid.maximum]).toEqual([25n, 75n])
+  })
+
   it('对无序事件按闭区间筛选，保留同刻事件与原始索引', () => {
     const base = 9_223_372_036_854_770_000n
     const events = [

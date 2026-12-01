@@ -136,6 +136,139 @@ it('可跳到任意条目，并对越界或非整数输入禁用跳转', () => {
   expect(nodes.some((node) => node.props.children === '无时点')).toBe(true)
 })
 
+it('焦点浏览跳过折叠事件，切换全部后可逐条查看，切回时清除不可见选择', () => {
+  const rows: ReplayTimelineItem[] = [
+    { id: 'start', kind: 'stream_start', offsetNs: 0, label: '开始' },
+    { id: 'add', kind: 'ticket_add', offsetNs: 10, label: '加入' },
+    { id: 'round', kind: 'round_begin', offsetNs: 20, label: '轮次' },
+    { id: 'no-match', kind: 'produce_match', offsetNs: 30, label: '未成局', focus: false },
+    { id: 'difference', kind: 'produce_match', offsetNs: 40, label: '结果分歧', focus: true },
+    { id: 'error', kind: 'round_begin', label: '轮次错误', focus: true },
+    { id: 'end', kind: 'stream_end', offsetNs: 100, label: '结束' },
+  ]
+  const onSelect = vi.fn()
+  const render = () => {
+    hooks.cursor = 0
+    hooks.refCursor = 0
+    hooks.effectCursor = 0
+    return elements(ReplayTimelineView({ events: rows, onSelect }))
+  }
+  let nodes = render()
+  const button = (name: string) =>
+    nodes.find((node) => node.type === 'button' && node.props.children === name)!
+  const click = (name: string) => {
+    ;(button(name).props.onClick as () => void)()
+    nodes = render()
+  }
+  expect(nodes.some((node) => node.props.children === '已折叠 4 条事件')).toBe(true)
+  expect(nodes.some((node) => String(node.props['aria-label']).startsWith('未成局，'))).toBe(false)
+  expect(
+    nodes.find((node) => node.props['aria-label'] === '时间范围终点')!.props['aria-valuetext'],
+  ).toBe('+0.0001 ms')
+  ;(
+    nodes.find((node) => node.props['aria-label'] === '时间范围终点')!.props.onKeyDown as (
+      event: unknown,
+    ) => void
+  )({ key: 'ArrowLeft', shiftKey: false, preventDefault: vi.fn() })
+  nodes = render()
+  click('下一条')
+  expect(onSelect).toHaveBeenLastCalledWith(rows[1])
+  expect(nodes.some((node) => String(node.props.children).includes('原始第 2 / 7 条'))).toBe(true)
+  click('下一条')
+  expect(onSelect).toHaveBeenLastCalledWith(rows[4])
+  click('下一条')
+  expect(onSelect).toHaveBeenLastCalledWith(rows[5])
+  expect(button('下一条').props.disabled).toBe(true)
+  click('全部事件')
+  expect(nodes.some((node) => node.props.children === '焦点模式可折叠 4 条事件')).toBe(true)
+  expect(
+    nodes.find((node) => node.props['aria-label'] === '时间范围终点')!.props['aria-valuetext'],
+  ).toBe('+0.000099 ms')
+  expect(nodes.some((node) => node.props.children === '轮次错误')).toBe(true)
+  click('上一条')
+  click('上一条')
+  expect(onSelect).toHaveBeenLastCalledWith(rows[3])
+  click('焦点事件')
+  expect(nodes.some((node) => node.props.children === '选择事件查看详情')).toBe(true)
+  expect(button('下一条').props.disabled).toBe(false)
+  ;(
+    nodes.find((node) => node.props['aria-label'] === '要跳转的事件条目位置')!.props.onChange as (
+      event: unknown,
+    ) => void
+  )({ target: { value: '2' } })
+  nodes = render()
+  click('跳转')
+  expect(onSelect).toHaveBeenLastCalledWith(rows[4])
+  click('全部事件')
+  click('焦点事件')
+  expect(nodes.some((node) => node.props.children === '结果分歧')).toBe(true)
+})
+
+it('目录焦点视图使用外部完整边界和绝对时间格式，且不提供全部事件切换', () => {
+  const rows: ReplayTimelineItem[] = [
+    { id: 'one', kind: 'ticket_add', offsetNs: 400n, label: '加入' },
+    { id: 'two', kind: 'ticket_remove', offsetNs: 600n, label: '退出' },
+    { id: 'missing', kind: 'ticket_add', label: '无时间' },
+  ]
+  const render = () => {
+    hooks.cursor = 0
+    hooks.refCursor = 0
+    hooks.effectCursor = 0
+    return elements(
+      ReplayTimelineView({
+        events: rows,
+        compactOnly: true,
+        timeBounds: { minimum: 0n, maximum: 1000n },
+        formatTime: (value) => `绝对时点 ${value}`,
+        formatTick: (value) => `短刻度 ${value}`,
+        timeDescription: '横轴显示实际时间',
+        timeAxisLabel: '绝对时间',
+      }),
+    )
+  }
+  let nodes = render()
+  expect(nodes.some((node) => node.props.children === '横轴显示实际时间')).toBe(true)
+  expect(nodes.some((node) => node.props.children === '绝对时间')).toBe(true)
+  expect(nodes.some((node) => node.props.children === '全部事件')).toBe(false)
+  expect(nodes.some((node) => node.props.title === '绝对时点 0')).toBe(true)
+  expect(
+    nodes.some(
+      (node) => node.props.children === '短刻度 0' && node.props['aria-label'] === '绝对时点 0',
+    ),
+  ).toBe(true)
+  const checkTickSpacing = () => {
+    const ticks = nodes.filter((node) => node.props.className === 'replay-timeline-tick')
+    expect(ticks.length).toBeGreaterThan(1)
+    for (let index = 1; index < ticks.length; index++) {
+      const previous = ticks[index - 1]
+      const current = ticks[index]
+      const x = (node: Element) => (node.props.style as { left: number }).left
+      const width = (node: Element) =>
+        ((node.props.children as Element).props.style as { width: number }).width
+      expect(x(previous) + width(previous) / 2).toBeLessThanOrEqual(x(current) - width(current) / 2)
+    }
+  }
+  checkTickSpacing()
+  expect(
+    nodes.find((node) => node.props['aria-label'] === '时间范围起点')!.props['aria-valuetext'],
+  ).toBe('绝对时点 0')
+  expect(
+    nodes.find((node) => node.props['aria-label'] === '时间范围终点')!.props['aria-valuetext'],
+  ).toBe('绝对时点 1000')
+  expect(
+    nodes.find((node) => node.props['aria-label'] === '平移时间范围')!.props['aria-valuetext'],
+  ).toBe('绝对时点 0 至 绝对时点 1000')
+  hooks.state[3] = 226
+  nodes = render()
+  checkTickSpacing()
+  ;(
+    nodes.find((node) => node.type === 'button' && node.props.children === '下一条')!.props
+      .onClick as () => void
+  )()
+  nodes = render()
+  expect(nodes.some((node) => String(node.props.children).includes('绝对时点 400'))).toBe(true)
+})
+
 it('双端拖动缩小范围，拖动选区和抓手平移，并可恢复全部时间', () => {
   const timed: ReplayTimelineItem[] = [
     { id: 'a', kind: 'ticket_add', offsetNs: 0, label: '起点' },
@@ -207,6 +340,11 @@ it('空时间段保持泳道及预览，键盘可操作重合的手柄及选区'
     return elements(ReplayTimelineView({ events: timed }))
   }
   let nodes = render()
+  ;(
+    nodes.find((node) => node.type === 'button' && node.props.children === '全部事件')!.props
+      .onClick as () => void
+  )()
+  nodes = render()
   const press = (label: string, key: string) => {
     const node = nodes.find((item) => item.props['aria-label'] === label)!
     const event = { key, shiftKey: false, preventDefault: vi.fn() }
@@ -350,12 +488,15 @@ it('空或无效数据变为有时间数据后重新监听并测量容器宽度'
   const element = { clientWidth: 900, scrollLeft: 0 }
   const invalid: ReplayTimelineItem[] = [{ id: 'invalid', kind: 'ticket_add', label: '无时点' }]
   const empty: ReplayTimelineItem[] = []
-  const render = (events: ReplayTimelineItem[]) => {
+  const render = (
+    events: ReplayTimelineItem[],
+    timeBounds?: { minimum: bigint; maximum: bigint },
+  ) => {
     hooks.cursor = 0
     hooks.refCursor = 0
     hooks.effectCursor = 0
     hooks.pending = []
-    const nodes = elements(ReplayTimelineView({ events }))
+    const nodes = elements(ReplayTimelineView({ events, timeBounds }))
     hooks.refs[0].current = nodes.some((node) => node.props.className === 'replay-timeline-chart')
       ? element
       : null
@@ -389,6 +530,11 @@ it('空或无效数据变为有时间数据后重新监听并测量容器宽度'
     render(items)
     expect(observers).toHaveLength(3)
     expect(measuredWidth()).toBe(898)
+    const timeBounds = { minimum: 0n, maximum: 1000n }
+    render(empty, timeBounds)
+    expect(observers[2].disconnect).toHaveBeenCalled()
+    render(items, timeBounds)
+    expect(observers).toHaveLength(4)
   } finally {
     vi.unstubAllGlobals()
   }

@@ -19,6 +19,15 @@ describe('时间线精度', () => {
     expect(replayOffset('-1234567')).toBe('-1.234567 ms')
   })
 
+  it('大量转义字符不会造成解析栈溢出，也不会改写字符串内的数字', () => {
+    const escaped = '\\"'.repeat(100_000)
+    const parsed = parseReplayJson<{ text: string; id: string }>(
+      `{"text":"${escaped}18446744073709551615","id":18446744073709551615}`,
+    )
+    expect(parsed.text).toBe('"'.repeat(100_000) + '18446744073709551615')
+    expect(parsed.id).toBe('18446744073709551615')
+  })
+
   it('保留调用之间的票据事件顺序，并分别编号每轮调用', () => {
     const timeline = readReplayTimeline(
       '{"schemaVersion":"match-timeline/v1","instanceId":"node","events":[{"sequence":1,"type":"round_begin","round":1},{"sequence":2,"type":"produce_match","round":1},{"sequence":3,"type":"ticket_withdraw"},{"sequence":4,"type":"produce_match","round":1},{"sequence":5,"type":"round_begin","round":2},{"sequence":6,"type":"produce_match","round":2}]}',

@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { replayOffset } from '../lib/replay'
 import {
+  isReplayTimelineFocusEvent,
   layoutReplayTimeline,
   moveReplayTimelineRange,
   prepareReplayTimeline,
@@ -31,6 +32,12 @@ interface ReplayTimelineViewProps {
   renderDetail?: (event: ReplayTimelineItem) => ReactNode
   onSelect?: (event: ReplayTimelineItem) => void
   ariaLabel?: string
+  formatTime?: (value: bigint) => string
+  formatTick?: (value: bigint) => string
+  timeDescription?: string
+  timeAxisLabel?: string
+  timeBounds?: TimelineRange
+  compactOnly?: boolean
 }
 
 function timeLabel(value: bigint) {
@@ -42,7 +49,14 @@ export function ReplayTimelineView({
   renderDetail,
   onSelect,
   ariaLabel = '匹配事件时间轴',
+  formatTime,
+  formatTick,
+  timeDescription = '横轴为相对录制起点的时间偏移。拖动下方时间范围可调整显示。',
+  timeAxisLabel = '相对偏移',
+  timeBounds,
+  compactOnly = false,
 }: ReplayTimelineViewProps) {
+  const [mode, setMode] = useState<'focus' | 'all'>('focus')
   const [selection, setSelection] = useState<{
     events: ReplayTimelineItem[]
     index: number
@@ -63,7 +77,11 @@ export function ReplayTimelineView({
     range: TimelineRange
     part: 'minimum' | 'maximum' | 'move'
   } | null>(null)
-  const prepared = useMemo(() => prepareReplayTimeline(events), [events])
+  const displayedMode = compactOnly ? 'focus' : mode
+  const prepared = useMemo(
+    () => prepareReplayTimeline(events, displayedMode, timeBounds),
+    [events, displayedMode, timeBounds?.minimum, timeBounds?.maximum],
+  )
   const minimum = prepared.minimum
   const maximum = prepared.maximum
   const bounds = minimum === undefined || maximum === undefined ? undefined : { minimum, maximum }
@@ -76,11 +94,16 @@ export function ReplayTimelineView({
   const histogram = useMemo(() => replayTimelineHistogram(prepared), [prepared])
   const histogramPeak = Math.max(0, ...histogram)
   const currentIndex =
-    selection?.events === events && selection.index < events.length ? selection.index : null
+    selection?.events === events && prepared.visiblePositionByIndex.has(selection.index)
+      ? selection.index
+      : null
+  const currentPosition =
+    currentIndex === null ? null : prepared.visiblePositionByIndex.get(currentIndex)!
   const current = currentIndex === null ? undefined : events[currentIndex]
   const selectedGroup = currentIndex === null ? undefined : layout.groupByIndex.get(currentIndex)
-  const hasTrack = prepared.entries.length > 0
+  const hasTrack = events.length > 0 && bounds !== undefined
   const isPoint = minimum !== undefined && minimum === maximum
+  const formatTimeLabel = formatTime ?? timeLabel
 
   useEffect(() => {
     setSelection((previous) => (previous?.events === events ? previous : null))
@@ -105,7 +128,7 @@ export function ReplayTimelineView({
 
   const selectEvent = (index: number) => {
     const event = events[index]
-    if (!event) return
+    if (!event || !prepared.visiblePositionByIndex.has(index)) return
     setSelection({ events, index })
     onSelect?.(event)
     const entry = prepared.byIndex.get(index)
@@ -200,8 +223,8 @@ export function ReplayTimelineView({
 
   const ticks = useMemo(() => {
     if (!range) return []
-    return replayTimelineTicks(range.minimum, range.maximum, plotWidth)
-  }, [range?.minimum, range?.maximum, plotWidth])
+    return replayTimelineTicks(range.minimum, range.maximum, plotWidth, formatTime ? 220 : 150)
+  }, [range?.minimum, range?.maximum, plotWidth, !!formatTime])
   const activeLaneKinds = useMemo(
     () => new Set(prepared.entries.map((entry) => entry.lane)),
     [prepared],
@@ -212,18 +235,23 @@ export function ReplayTimelineView({
   const percent = (position: number) => Math.round(position * 1000000) / 10000
   const isFullRange =
     !bounds || !range || (range.minimum === bounds.minimum && range.maximum === bounds.maximum)
-  const invalidCount = events.length - prepared.entries.length
   const jumpIndex = /^\d+$/.test(jumpInput) ? Number(jumpInput) - 1 : NaN
-  const validJump = Number.isSafeInteger(jumpIndex) && jumpIndex >= 0 && jumpIndex < events.length
+  const validJump =
+    Number.isSafeInteger(jumpIndex) && jumpIndex >= 0 && jumpIndex < prepared.visibleIndices.length
 
-  if (events.length === 0) return <p className="replay-timeline-empty">没有事件。</p>
+  if (events.length === 0)
+    return (
+      <p className="replay-timeline-empty">
+        {compactOnly ? '没有焦点事件，可选择具体分片查看全部事件。' : '没有事件。'}
+      </p>
+    )
 
   return (
     <div className="replay-timeline-view">
       <div className="replay-timeline-toolbar">
         <div>
           <strong>事件时间轴</strong>
-          <p>横轴为相对录制起点的时间偏移。拖动下方时间范围可调整显示。</p>
+          <p>{timeDescription}</p>
         </div>
         <button
           type="button"
@@ -234,9 +262,55 @@ export function ReplayTimelineView({
           显示全部时间
         </button>
       </div>
-      {invalidCount ? (
+      {!compactOnly ? (
+        <div className="replay-timeline-filter">
+          <div role="group" aria-label="事件显示模式">
+            <button
+              type="button"
+              className="button button-ghost"
+              aria-pressed={mode === 'focus'}
+              onClick={() => {
+                setMode('focus')
+                if (
+                  selection?.events === events &&
+                  (!events[selection.index] || !isReplayTimelineFocusEvent(events[selection.index]))
+                )
+                  setSelection(null)
+                setJumpInput('')
+              }}
+            >
+              焦点事件
+            </button>
+            <button
+              type="button"
+              className="button button-ghost"
+              aria-pressed={mode === 'all'}
+              onClick={() => {
+                setMode('all')
+                setJumpInput('')
+              }}
+            >
+              全部事件
+            </button>
+          </div>
+          <span aria-live="polite">
+            {mode === 'focus'
+              ? `已折叠 ${prepared.collapsedCount} 条事件`
+              : `焦点模式可折叠 ${prepared.collapsedCount} 条事件`}
+          </span>
+        </div>
+      ) : null}
+      {displayedMode === 'focus' && !prepared.visibleIndices.length ? (
+        <p className="replay-timeline-help">
+          {compactOnly
+            ? '没有焦点事件，可选择具体分片查看全部事件。'
+            : '没有焦点事件，可切换到全部事件查看。'}
+        </p>
+      ) : null}
+      {prepared.invalidCount ? (
         <p className="replay-timeline-warning">
-          {invalidCount} 条事件没有可精确使用的时间偏移，未绘制在时间轴上；仍可逐条查看。
+          {prepared.invalidCount} 条事件没有可精确使用的{formatTime ? '时间' : '时间偏移'}，
+          未绘制在时间轴上；仍可逐条查看。
         </p>
       ) : null}
       {!bounds || !range ? (
@@ -251,18 +325,36 @@ export function ReplayTimelineView({
           >
             <div style={{ width: TIMELINE_LABEL_WIDTH + plotWidth }}>
               <div className="replay-timeline-axis-row">
-                <div className="replay-timeline-lane-name replay-timeline-axis-name">相对偏移</div>
+                <div className="replay-timeline-lane-name replay-timeline-axis-name">
+                  {timeAxisLabel}
+                </div>
                 <div className="replay-timeline-axis" style={{ width: plotWidth }}>
-                  {ticks.map((tick, index) => (
-                    <span
-                      className="replay-timeline-tick"
-                      data-edge={index === 0 ? 'start' : index === ticks.length - 1 ? 'end' : ''}
-                      style={{ left: tick.x }}
-                      key={tick.offset.toString()}
-                    >
-                      <span title={tick.label}>{tick.label}</span>
-                    </span>
-                  ))}
+                  {ticks.map((tick, index) => {
+                    const fullLabel = formatTime ? formatTime(tick.offset) : tick.label
+                    const label = formatTick ? formatTick(tick.offset) : fullLabel
+                    const left = index === 0 ? 0 : (ticks[index - 1].x + tick.x) / 2
+                    const right =
+                      index === ticks.length - 1 ? plotWidth : (ticks[index + 1].x + tick.x) / 2
+                    const labelWidth = Math.max(
+                      0,
+                      Math.min(215, (tick.x - left) * 2, (right - tick.x) * 2),
+                    )
+                    return (
+                      <span
+                        className="replay-timeline-tick"
+                        style={{ left: tick.x }}
+                        key={tick.offset.toString()}
+                      >
+                        <span
+                          style={{ width: labelWidth }}
+                          title={fullLabel}
+                          aria-label={fullLabel}
+                        >
+                          {label}
+                        </span>
+                      </span>
+                    )
+                  })}
                 </div>
               </div>
               {activeLanes.map((lane) => (
@@ -282,12 +374,12 @@ export function ReplayTimelineView({
                       const count = group.indices.length
                       const range =
                         group.minimum === group.maximum
-                          ? timeLabel(group.minimum)
-                          : `${timeLabel(group.minimum)} 至 ${timeLabel(group.maximum)}`
+                          ? formatTimeLabel(group.minimum)
+                          : `${formatTimeLabel(group.minimum)} 至 ${formatTimeLabel(group.maximum)}`
                       const description =
                         count === 1
                           ? `${events[group.firstIndex].label}，${range}`
-                          : `${lane.label}，${count} 条事件，${range}；点击查看第 ${group.firstIndex + 1} 条`
+                          : `${lane.label}，${count} 条事件，${range}；点击查看第 ${prepared.visiblePositionByIndex.get(group.firstIndex)! + 1} 条`
                       return (
                         <button
                           type="button"
@@ -317,9 +409,9 @@ export function ReplayTimelineView({
           {!isPoint ? (
             <div className="replay-timeline-overview">
               <div className="replay-timeline-overview-heading">
-                <span>全部时间 · 事件密度</span>
+                <span>全部时间 · {displayedMode === 'focus' ? '焦点事件密度' : '事件密度'}</span>
                 <span aria-live="polite">
-                  显示范围：{timeLabel(range.minimum)} 至 {timeLabel(range.maximum)}
+                  显示范围：{formatTimeLabel(range.minimum)} 至 {formatTimeLabel(range.maximum)}
                 </span>
               </div>
               <div className="replay-timeline-overview-inset">
@@ -358,7 +450,7 @@ export function ReplayTimelineView({
                       Math.max(startPosition, 1 - (endPosition - startPosition)),
                     )}
                     aria-valuenow={percent(startPosition)}
-                    aria-valuetext={`${timeLabel(range.minimum)} 至 ${timeLabel(range.maximum)}`}
+                    aria-valuetext={`${formatTimeLabel(range.minimum)} 至 ${formatTimeLabel(range.maximum)}`}
                     onPointerDown={(event) => beginDrag(event, 'move')}
                     onKeyDown={(event) => changeByKeyboard(event, 'move')}
                   />
@@ -372,7 +464,7 @@ export function ReplayTimelineView({
                     aria-valuemin={0}
                     aria-valuemax={percent(endPosition)}
                     aria-valuenow={percent(startPosition)}
-                    aria-valuetext={timeLabel(range.minimum)}
+                    aria-valuetext={formatTimeLabel(range.minimum)}
                     onPointerDown={(event) => beginDrag(event, 'minimum')}
                     onKeyDown={(event) => changeByKeyboard(event, 'minimum')}
                   >
@@ -388,7 +480,7 @@ export function ReplayTimelineView({
                     aria-valuemin={percent(startPosition)}
                     aria-valuemax={100}
                     aria-valuenow={percent(endPosition)}
-                    aria-valuetext={timeLabel(range.maximum)}
+                    aria-valuetext={formatTimeLabel(range.maximum)}
                     onPointerDown={(event) => beginDrag(event, 'maximum')}
                     onKeyDown={(event) => changeByKeyboard(event, 'maximum')}
                   >
@@ -417,11 +509,17 @@ export function ReplayTimelineView({
             <strong>{current ? current.label : '选择事件查看详情'}</strong>
             <span>
               {currentIndex === null
-                ? `共 ${events.length} 条事件`
-                : `第 ${currentIndex + 1} / ${events.length} 条 · ${
+                ? `当前显示 ${prepared.visibleIndices.length} / ${events.length} 条事件`
+                : `第 ${currentPosition! + 1} / ${prepared.visibleIndices.length} 条${
+                    displayedMode === 'focus' && !compactOnly
+                      ? ` · 原始第 ${currentIndex + 1} / ${events.length} 条`
+                      : ''
+                  } · ${
                     prepared.byIndex.has(currentIndex)
-                      ? timeLabel(prepared.byIndex.get(currentIndex)!.offset)
-                      : '时间偏移不可用'
+                      ? formatTimeLabel(prepared.byIndex.get(currentIndex)!.offset)
+                      : formatTime
+                        ? '时间不可用'
+                        : '时间偏移不可用'
                   }`}
             </span>
           </div>
@@ -429,16 +527,23 @@ export function ReplayTimelineView({
             <button
               type="button"
               className="button button-ghost"
-              disabled={currentIndex === null || currentIndex === 0}
-              onClick={() => selectEvent((currentIndex ?? 0) - 1)}
+              disabled={currentPosition === null || currentPosition === 0}
+              onClick={() => selectEvent(prepared.visibleIndices[(currentPosition ?? 0) - 1])}
             >
               上一条
             </button>
             <button
               type="button"
               className="button button-ghost"
-              disabled={currentIndex === events.length - 1}
-              onClick={() => selectEvent(currentIndex === null ? 0 : currentIndex + 1)}
+              disabled={
+                !prepared.visibleIndices.length ||
+                currentPosition === prepared.visibleIndices.length - 1
+              }
+              onClick={() =>
+                selectEvent(
+                  prepared.visibleIndices[currentPosition === null ? 0 : currentPosition + 1],
+                )
+              }
             >
               下一条
             </button>
@@ -447,7 +552,7 @@ export function ReplayTimelineView({
               <input
                 type="number"
                 min={1}
-                max={events.length}
+                max={prepared.visibleIndices.length}
                 step={1}
                 value={jumpInput}
                 onChange={(event) => setJumpInput(event.target.value)}
@@ -459,7 +564,7 @@ export function ReplayTimelineView({
               type="button"
               className="button button-ghost"
               disabled={!validJump}
-              onClick={() => selectEvent(jumpIndex)}
+              onClick={() => selectEvent(prepared.visibleIndices[jumpIndex])}
             >
               跳转
             </button>
