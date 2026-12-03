@@ -12,18 +12,18 @@
 
 在仓库根目录执行，Go 版本要求见 `go.mod`（1.24.5）。
 
-| 命令 | 用途 |
-| --- | --- |
-| `go build ./...` | 编译全部 Go 包 |
-| `go run ./cmd/app` | 运行核心示例 |
-| `go run ./cmd/simulator-api --addr 127.0.0.1:8080` | 启动模拟器 API |
-| `go test ./... -count=1` | 执行 Go 测试，禁用结果缓存 |
-| `go vet ./...` | Go 静态检查 |
-| `npm --prefix apps/web ci` | 按锁文件安装前端依赖 |
-| `npm --prefix apps/web run dev` | 启动 Vite 开发服务器 |
-| `npm --prefix apps/web run build` | 类型检查并构建前端 |
-| `npm --prefix apps/web test` | 执行 Vitest 测试 |
-| `npm --prefix apps/desktop run check:config` | 验证桌面配置 |
+| 命令                                                 | 用途                       |
+| ---------------------------------------------------- | -------------------------- |
+| `go build ./...`                                   | 编译全部 Go 包             |
+| `go run ./cmd/app`                                 | 运行核心示例               |
+| `go run ./cmd/simulator-api --addr 127.0.0.1:8080` | 启动模拟器 API             |
+| `go test ./... -count=1`                           | 执行 Go 测试，禁用结果缓存 |
+| `go vet ./...`                                     | Go 静态检查                |
+| `npm --prefix apps/web ci`                         | 按锁文件安装前端依赖       |
+| `npm --prefix apps/web run dev`                    | 启动 Vite 开发服务器       |
+| `npm --prefix apps/web run build`                  | 类型检查并构建前端         |
+| `npm --prefix apps/web test`                       | 执行 Vitest 测试           |
+| `npm --prefix apps/desktop run check:config`       | 验证桌面配置               |
 
 连接本地 API 前，在 PowerShell 设置 `$env:VITE_API_BASE_URL = "http://127.0.0.1:8080/api/v1"`。桌面构建前提与步骤见 `doc/simulator/client-build.md`。
 
@@ -69,4 +69,4 @@ PR（拉取请求）应说明问题、行为变化和验证结果，关联已有
 
 ## Agent 工作约定
 
-默认使用中文，专业术语附英文与中文说明。探索或编码存在可独立并行的子任务时使用 subagent（子代理），模型选择 `gpt-5.6-luna`，推理强度为 `max`。
+默认使用中文，专业术语附英文与中文说明。
