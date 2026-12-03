@@ -6,6 +6,7 @@
 
 | 日期 | 提交 | 设计变化 | 当前影响 |
 | --- | --- | --- | --- |
+| 2026-12-03 | 本次提交 | 修正手动轮次旧配额参数的错误字段 | `matchLimit` 为负数时，HTTP 错误指出该字段；两项均为负数时仍优先指出 `maxMatches`。配额兼容规则不变。见[手动轮次说明](../simulator/interface-guide.md#运行一轮)和[验证记录](testing/functional-validation.md#2026-12-03-手动轮次负数错误定位)。 |
 | 2026-12-01 | 本次提交 | 时间线精简、配置节拍和目录聚合 | 目录关键事件按队列聚合。可打开同一来源的连续段，以原始票据输入和可配置节拍计算候选成局。见[时间线回放](../simulator/timeline-replay.md)和[回放 ADR](adr/structured-logging-and-match-replay.md#2026-12-01-配置节拍与观察数据)。 |
 | 2026-11-30 | 本次提交 | 明确同 RuleID 的规则库与部署之间的回放 Fact 来源冲突 | 当规则库要求外部 Provider 提供 Fact 而所选部署在规则内生成该 Fact 时，握手缺失错误提示核对并保存对应的 RuleJSON。见[同规则回放](../simulator/timeline-replay.md#使用录制时的规则回放)和[验证记录](testing/functional-validation.md#混编规则的同规则回放)。 |
 | 2026-11-30 | 本次提交 | 支持内置 Fact 算子与外部 Provider 共存 | `factDerivation` 按名称声明内置输出，其他 Fact 由外部 Provider 提供。Match 支持 `int64_add`。见[算子配置](../match-system/reference/fact-derivation.md)和[ADR](adr/configurable-fact-operators.md)。 |

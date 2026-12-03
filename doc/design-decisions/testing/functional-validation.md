@@ -325,6 +325,17 @@ npm --prefix apps/desktop run check:config
   显式 0、清空和非法值，HTTP 与草稿测试覆盖跨节点总数及显式 0 的保留。
 - 使用 Draft 2020-12 Schema 验证实时和固定配置，接受显式 0..10000，拒绝缺省和非法值。
 
+### 2026-12-03 手动轮次负数错误定位
+
+基于 `9baf8de` 的未提交改动，在 Windows amd64、Go 1.24.6 验证。新增的
+[HTTP 回归测试](../../../internal/simulatorapi/match_limit_test.go)覆盖两个参数单独为负、
+`maxMatches` 为正而 `matchLimit` 为负、两者均为负；检查 400 错误码、字段、消息及
+轮次未执行。修改前测试复现了旧参数错误地指向 `maxMatches`，修改后通过。
+
+- `go test ./internal/simulatorapi -run 'TestRoundHTTP' -count=1`：通过，包含已有的
+  旧参数、零值回退和省略值测试。
+- `go test ./internal/simulatorapi -count=1`：通过。
+
 ## 2026-12-01 回放关键事件与目录聚合
 
 在 Windows 及 Node 24.16.0 的未提交工作区，对 CBT1 窗口内的 188 份实录分片执行目录

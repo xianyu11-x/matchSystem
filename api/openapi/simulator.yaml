@@ -697,7 +697,11 @@ paths:
       tags: [matching]
       operationId: runRound
       summary: Execute one matching round
-      description: Each physical node uses its own Match allowance. The response combines Matches from all physical nodes in the round.
+      description: |
+        Each physical node uses its own Match allowance. The response combines Matches from all physical nodes in the round.
+        Both maxMatches and the legacy matchLimit must be non-negative, even when maxMatches is positive.
+        A negative value returns 400 INVALID_REQUEST with error.path naming that field, before any round runs.
+        When both values are negative, error.path names maxMatches.
       requestBody:
         required: false
         content:
