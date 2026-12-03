@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +53,41 @@ func TestTrafficHTTPDistinguishesExplicitZeroFromMissing(t *testing.T) {
 	status := runtime.Traffic()
 	if status.State != "completed" || status.Injected != 3 || status.Rounds != 0 || status.Produced != 0 || status.Config.MaxMatches != 0 {
 		t.Fatalf("显式零配额流量状态不正确: %+v", status)
+	}
+}
+
+func TestRoundHTTPRejectsNegativeMatchLimits(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		body    string
+		path    string
+		message string
+	}{
+		{"negative maxMatches", `{"maxMatches":-1}`, "maxMatches", "maxMatches must not be negative"},
+		{"negative matchLimit", `{"matchLimit":-1}`, "matchLimit", "matchLimit must not be negative"},
+		{"negative unused matchLimit", `{"maxMatches":1,"matchLimit":-1}`, "matchLimit", "matchLimit must not be negative"},
+		{"both negative", `{"maxMatches":-1,"matchLimit":-1}`, "maxMatches", "maxMatches must not be negative"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			service := &fakeService{}
+			recorder := httptest.NewRecorder()
+			request := httptest.NewRequest(http.MethodPost, "/api/v1/rounds", strings.NewReader(test.body))
+			NewHandler(service).ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusBadRequest {
+				t.Fatalf("HTTP 状态=%d，期望 400；响应=%s", recorder.Code, recorder.Body.String())
+			}
+			var response ErrorResponse
+			if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+				t.Fatalf("解析错误响应: %v", err)
+			}
+			if response.Error.Code != "INVALID_REQUEST" || response.Error.Path != test.path || response.Error.Message != test.message {
+				t.Fatalf("错误响应=%+v，期望字段=%q、消息=%q", response.Error, test.path, test.message)
+			}
+			if service.lastRound != (RoundRequest{}) {
+				t.Fatalf("无效请求执行了轮次: %+v", service.lastRound)
+			}
+		})
 	}
 }
 

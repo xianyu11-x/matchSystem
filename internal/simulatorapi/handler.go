@@ -434,8 +434,12 @@ func (h *Handler) handleRounds(w http.ResponseWriter, r *http.Request) {
 	if err := h.decodeOptionalJSON(w, r, &request); err != nil {
 		return
 	}
-	if request.MaxMatches < 0 || request.MatchLimit < 0 {
+	if request.MaxMatches < 0 {
 		h.writeError(w, r, invalidBody("maxMatches", "maxMatches must not be negative"), r.URL.Path)
+		return
+	}
+	if request.MatchLimit < 0 {
+		h.writeError(w, r, invalidBody("matchLimit", "matchLimit must not be negative"), r.URL.Path)
 		return
 	}
 	response, err := h.service.RunRound(r.Context(), request)
