@@ -6,6 +6,7 @@
 
 | 日期 | 提交 | 设计变化 | 当前影响 |
 | --- | --- | --- | --- |
+| 2026-12-03 | 本次提交 | 修正 Fact 声明比较对重复名称的处理 | `SameSpecs` 任一侧有重复名称时返回 false，名称唯一时继续忽略顺序并比较完整声明。见 [Fact 代码索引](../match-system/fact/code-reference.md)和[验证记录](testing/functional-validation.md#2026-12-03-fact-声明比较验证)。 |
 | 2026-12-03 | 本次提交 | 修正手动轮次旧配额参数的错误字段 | `matchLimit` 为负数时，HTTP 错误指出该字段；两项均为负数时仍优先指出 `maxMatches`。配额兼容规则不变。见[手动轮次说明](../simulator/interface-guide.md#运行一轮)和[验证记录](testing/functional-validation.md#2026-12-03-手动轮次负数错误定位)。 |
 | 2026-12-01 | 本次提交 | 时间线精简、配置节拍和目录聚合 | 目录关键事件按队列聚合。可打开同一来源的连续段，以原始票据输入和可配置节拍计算候选成局。见[时间线回放](../simulator/timeline-replay.md)和[回放 ADR](adr/structured-logging-and-match-replay.md#2026-12-01-配置节拍与观察数据)。 |
 | 2026-11-30 | 本次提交 | 明确同 RuleID 的规则库与部署之间的回放 Fact 来源冲突 | 当规则库要求外部 Provider 提供 Fact 而所选部署在规则内生成该 Fact 时，握手缺失错误提示核对并保存对应的 RuleJSON。见[同规则回放](../simulator/timeline-replay.md#使用录制时的规则回放)和[验证记录](testing/functional-validation.md#混编规则的同规则回放)。 |

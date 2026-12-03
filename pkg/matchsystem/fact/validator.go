@@ -208,18 +208,24 @@ func valueContains(values Values, typeValue Type, name string) bool {
 	}
 }
 
+// SameSpecs 在名称唯一时比较两组完整的 Fact 声明，忽略顺序。
+// 任一组存在重复名称时返回 false，不校验声明内容的有效性。
 func SameSpecs(left, right []Spec) bool {
 	if len(left) != len(right) {
 		return false
 	}
 	byName := make(map[string]Spec, len(left))
 	for _, spec := range left {
+		if _, exists := byName[spec.Name]; exists {
+			return false
+		}
 		byName[spec.Name] = spec
 	}
 	for _, spec := range right {
 		if existing, ok := byName[spec.Name]; !ok || existing != spec {
 			return false
 		}
+		delete(byName, spec.Name)
 	}
 	return true
 }

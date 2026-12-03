@@ -32,7 +32,7 @@
 | Validator.ValidateCompleteMatch | 测试/调试时额外要求所有 match Fact 键都出现 |
 | Validator.CloneValidatedMatch | 测试/调试时校验后返回独立拥有的完整 Match layer |
 | ValidateCompleteMatch / CloneValidatedMatch | 测试/调试用便捷函数，临时建立 validator |
-| SameSpecs | 按 Name/Spec 比较两组声明 |
+| SameSpecs | 任一组有重复 Name 时返回 false。名称唯一时忽略顺序，按 Name 比较完整 Spec（包括 Description）。两组为空时返回 true，不校验声明内容的有效性 |
 
 Contract 的 Fact 声明在配置/编译阶段由 `contract.Contract.Validate` 校验。生产运行时的
 Tick、Match Provider 都是同一代码库内与规则配套的可信实现；Object Provider 必须通过
@@ -55,4 +55,5 @@ panic 直接传播。
 实现链接：[fact.go](../../../pkg/matchsystem/fact/fact.go)、
 [frame.go](../../../pkg/matchsystem/fact/frame.go)、
 [object_slot.go](../../../pkg/matchsystem/fact/object_slot.go)、
+[validator.go](../../../pkg/matchsystem/fact/validator.go)、
 [provider.go](../../../pkg/matchsystem/fact/provider.go)。
