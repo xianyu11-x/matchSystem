@@ -5,6 +5,15 @@
 
 ## 核心匹配
 
+### 2026-12-03 Fact 声明比较验证
+
+基于 `4ceeaaa` 的未提交修改，在 Windows amd64、Go 1.24.6 验证。
+[回归测试](../../../pkg/matchsystem/fact/validator_test.go)覆盖左侧、右侧及两侧名称重复，
+顺序交换、同名声明的各字段差异、缺失名称、空输入及不校验其他字段的既有行为。
+修复前执行 `go test ./pkg/matchsystem/fact -run '^TestSameSpecs$' -count=1`，重名用例失败。
+修复后 `go test ./pkg/matchsystem/fact -count=1`、`go test ./pkg/... -count=1`
+和 `go test ./... -count=1` 均通过。
+
 ### 内置 Fact 算子与外部 Provider 共存
 
 2026-11-30，在基于 `a117c7a` 的未提交工作区使用 Windows x64、Go 1.24.6、Python 3.14.2
@@ -221,7 +230,7 @@ Go `CompileRuleJSON` 完整规则指纹为
 | --- | --- | --- |
 | `contract` | Fact 描述、类型、限制和严格解析 | [`contract_description_test.go`](../../../pkg/matchsystem/contract/contract_description_test.go) |
 | `evaluation` | trusted snapshot、`CanJoin`/`CanComplete` 求值 | [`predicates_test.go`](../../../pkg/matchsystem/evaluation/predicates_test.go) |
-| `fact` | Frame、Writer、Object slot 缓存、Validator 生命周期 | [`frame_test.go`](../../../pkg/matchsystem/fact/frame_test.go) |
+| `fact` | Frame、Writer、Object slot 缓存、Validator 生命周期，以及声明名称唯一性和完整比较 | [`frame_test.go`](../../../pkg/matchsystem/fact/frame_test.go)、[`validator_test.go`](../../../pkg/matchsystem/fact/validator_test.go) |
 | `prefilter` | Store/TickSession、动态查询、范围索引和可信 Fact | [`store_test.go`](../../../pkg/matchsystem/prefilter/store_test.go)、[`int64_range_index_test.go`](../../../pkg/matchsystem/prefilter/int64_range_index_test.go) |
 | Prefilter 最近值 | 方向、不同值计数、同值票据、Seed 排除、`int64` 极值、AND 分层及分支组合 | [预筛单元测试](../../../pkg/matchsystem/prefilter/lookup_nearest_test.go)、[RuleJSON 集成测试](../../../pkg/matchsystem/lookup_nearest_integration_test.go)、[模拟器端到端测试](../../../internal/simulator/service_test.go) |
 
